@@ -232,6 +232,8 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             return
         }
 
+        // Negative values are platform sentinels, e.g. -1 removes the window
+        // override, so only non negative values are clamped.
         val useBrightness = if (brightness >= 0f) clampBrightness(brightness) else brightness
         val isSet = setWindowsAttributesBrightness(useBrightness)
         if (!isSet) {
@@ -294,8 +296,10 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
         try {
             val mode = Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE)
             result.success(mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
-        } catch (e: Settings.SettingNotFoundException) {
-            result.error("-2", "Unexpected error on reading auto brightness", null)
+        } catch (_: Settings.SettingNotFoundException) {
+            // The setting is not available on this device, report it as unknown
+            // instead of failing the whole call.
+            result.success(null)
         }
     }
 

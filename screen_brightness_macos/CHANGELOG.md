@@ -1,3 +1,13 @@
+## Unreleased
+
+### Feature
+
+* add `isAutoBrightness` and `setAutoBrightness` (reports the setting as unsupported)
+
+### Fix
+
+* clamp the incoming brightness into `0.0` - `1.0` before applying it
+
 ## 2.1.4
 
 ### Fix

@@ -241,15 +241,16 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
         .invokeMethod(methodNameSetAutoReset, {"isAutoReset": isAutoReset});
   }
 
-  /// Returns boolean (nullable) to identify whether system automatic/adaptive brightness is enabled.
+  /// Returns boolean (nullable) to identify whether system automatic/adaptive
+  /// brightness is enabled.
   ///
-  /// On platforms that don't support querying this setting this may return null.
+  /// On platforms that don't support querying this setting this returns null.
   @override
   Future<bool?> get isAutoBrightness async {
     return await pluginMethodChannel.invokeMethod<bool?>(methodNameIsAutoBrightness);
   }
 
-  /// Set system automatic/adaptive brightness on or off when supported by the platform.
+  /// Set system automatic/adaptive brightness on or off.
   @override
   Future<void> setAutoBrightness(bool isAutoBrightness) async {
     await pluginMethodChannel

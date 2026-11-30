@@ -1,3 +1,16 @@
+## Unreleased
+
+### Feature
+
+* add `isAutoBrightness` and `setAutoBrightness` (toggles `Settings.System.SCREEN_BRIGHTNESS_MODE`)
+
+### Fix
+
+* clamp the incoming brightness into `0.0` - `1.0` before applying it
+* `isAutoBrightness` returns null when the system setting is not available instead of failing the call
+* fallback to a safe default system brightness when the system setting cannot be read on attach
+* handle a null activity instead of crashing in `setWindowsAttributesBrightness`
+
 ## 2.1.7
 
 ### Fix

@@ -18,13 +18,9 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     var isAutoReset: Bool = true
     var isAnimate: Bool = true
     
-    let taskQueue: OperationQueue = {
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 1
-        return queue
-    }()
-
-    // CADisplayLink-based brightness animation (replaces Thread.sleep + BlockOperations)
+    // CADisplayLink-based brightness animation. It replaced the previous
+    // Thread.sleep + OperationQueue implementation, which could stop short of the
+    // target brightness because of the computed stride step.
     private var brightnessDisplayLink: CADisplayLink?
     private var brightnessAnimationStartTime: CFTimeInterval = 0
     private var brightnessAnimationDuration: TimeInterval = 0
@@ -216,13 +212,15 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     }
 
     private func handleIsAutoBrightnessMethodCall(result: FlutterResult) {
-        // iOS does not expose system adaptive brightness to apps; respond with true by default
+        // iOS does not expose system adaptive brightness to apps; return nil to
+        // indicate the setting is unknown/unsupported.
         result(nil)
     }
 
     private func handleSetAutoBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
-        // no-op on iOS
-        result(nil)
+        // Report the unsupported operation instead of pretending it was applied,
+        // so callers can react to it.
+        result(FlutterError.init(code: "-1", message: "Unable to change auto brightness mode", details: nil))
     }
 
     private func handleIsAnimateMethodCall(result: FlutterResult) {
@@ -270,6 +268,18 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         onApplicationResume()
     }
     
+    public func sceneDidEnterBackground(_ scene: UIScene) {
+        // CADisplayLink stops ticking once the app is no longer visible, which
+        // would leave a restore animation frozen at an intermediate brightness.
+        // Jump straight to the animation target instead.
+        guard brightnessDisplayLink != nil else {
+            return
+        }
+
+        (currentScreen ?? UIScreen.main).brightness = brightnessAnimationTargetValue
+        finishBrightnessAnimation()
+    }
+
     public func sceneDidDisconnect(_ scene: UIScene) {
         onApplicationTerminate()
         NotificationCenter.default.removeObserver(self)
@@ -280,16 +290,21 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         NotificationCenter.default.removeObserver(self)
         pendingSystemScreenBrightnessRestoration = nil
 
+        // CADisplayLink retains its target, so it has to be invalidated when the
+        // engine goes away.
+        brightnessDisplayLink?.invalidate()
+        brightnessDisplayLink = nil
+        brightnessAnimationRestorationID = nil
+
         methodChannel?.setMethodCallHandler(nil)
         applicationScreenBrightnessChangedEventChannel?.setStreamHandler(nil)
         systemScreenBrightnessChangedEventChannel?.setStreamHandler(nil)
     }
 
     public func setScreenBrightness(targetBrightness: CGFloat, animated: Bool, duration: TimeInterval = 1.0) {
-        // Stop any existing animation and queued operations
+        // Stop any animation that is still running
         brightnessDisplayLink?.invalidate()
         brightnessDisplayLink = nil
-        taskQueue.cancelAllOperations()
         brightnessAnimationRestorationID = nil
 
         let restorationID = pendingSystemScreenBrightnessRestoration?.id
@@ -319,16 +334,24 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         (currentScreen ?? UIScreen.main).brightness = newBrightness
 
         if progress >= 1.0 {
-            link.invalidate()
-            brightnessDisplayLink = nil
-
-            // Clear pending restoration only after the animation that owns it completes.
-            if let restorationID = brightnessAnimationRestorationID,
-               pendingSystemScreenBrightnessRestoration?.id == restorationID {
-                pendingSystemScreenBrightnessRestoration = nil
-            }
-            brightnessAnimationRestorationID = nil
+            finishBrightnessAnimation()
         }
+    }
+
+    /// Stops the running animation and releases the restoration it owns.
+    ///
+    /// The animation target is not written here, callers that finish an animation
+    /// early are responsible for applying `brightnessAnimationTargetValue`.
+    private func finishBrightnessAnimation() {
+        brightnessDisplayLink?.invalidate()
+        brightnessDisplayLink = nil
+
+        // Clear pending restoration only after the animation that owns it completes.
+        if let restorationID = brightnessAnimationRestorationID,
+           pendingSystemScreenBrightnessRestoration?.id == restorationID {
+            pendingSystemScreenBrightnessRestoration = nil
+        }
+        brightnessAnimationRestorationID = nil
     }
 
     private func clampBrightness(_ brightness: CGFloat) -> CGFloat {

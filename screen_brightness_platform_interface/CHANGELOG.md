@@ -1,3 +1,9 @@
+## Unreleased
+
+### Feature
+
+* add `isAutoBrightness` and `setAutoBrightness` to the platform interface and the method channel implementation
+
 ## 2.1.2
 
 ### Fix

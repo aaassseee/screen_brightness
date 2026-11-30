@@ -153,6 +153,7 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
       result.error("-2", "Unexpected error on null brightness", null);
       return;
     }
+    // Negative values are platform sentinels, e.g. -1 removes the window override.
     let clamped = (brightness >= 0) ? Math.min(Math.max(brightness, 0), 1) : brightness;
     try {
       this.mainWindow?.setWindowBrightness(clamped);
@@ -224,7 +225,8 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
   }
 
   private handleSetAutoBrightnessMethodCall(call: MethodCall, result: MethodResult): void {
-    // no-op: accept the request but do not change system settings in this plugin implementation
-    result.success(null);
+    // OHOS does not expose an API for automatic/adaptive brightness in this plugin.
+    // Report the unsupported operation instead of pretending it was applied.
+    result.error("-1", "Unable to change auto brightness mode", null);
   }
 }

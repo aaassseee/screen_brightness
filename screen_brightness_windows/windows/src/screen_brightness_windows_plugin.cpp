@@ -1,5 +1,7 @@
 #include "../include/screen_brightness_windows/screen_brightness_windows_plugin.h"
 
+#include <algorithm>
+
 #pragma comment(lib, "Dxva2.lib")
 
 namespace screen_brightness
@@ -187,7 +189,7 @@ namespace screen_brightness
 			return;
 		}
 
-		const double clamped_brightness = min(1.0, max(0.0, brightness));
+		const double clamped_brightness = std::clamp(brightness, 0.0, 1.0);
 
 		const long brightness_value = GetScreenBrightnessValueByPercentage(clamped_brightness);
 		try
@@ -261,7 +263,7 @@ namespace screen_brightness
 			return;
 		}
 
-		const double clamped_brightness = min(1.0, max(0.0, brightness));
+		const double clamped_brightness = std::clamp(brightness, 0.0, 1.0);
 		const long brightness_value = GetScreenBrightnessValueByPercentage(clamped_brightness);
 		try
 		{
@@ -339,14 +341,15 @@ namespace screen_brightness
 	void ScreenBrightnessWindowsPlugin::HandleIsAutoBrightnessMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
 		// Windows does not expose a simple API for adaptive brightness across all systems in this plugin.
-		// Unknown/unsupported on some systems: return null to indicate unknown.
+		// Return null to indicate the setting is unknown/unsupported.
 		result->Success(nullptr);
 	}
 
 	void ScreenBrightnessWindowsPlugin::HandleSetAutoBrightnessMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call, const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
-		// no-op: accept the request but do not change system settings in this plugin implementation
-		result->Success(nullptr);
+		// Report the unsupported operation instead of pretending it was applied,
+		// so callers can react to it.
+		result->Error("-1", "Unable to change auto brightness mode");
 	}
 
 	void ScreenBrightnessWindowsPlugin::HandleIsAnimateMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
