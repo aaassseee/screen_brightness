@@ -80,6 +80,11 @@ namespace screen_brightness
 		void HandleSetAutoResetMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call,
 			std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
+		void HandleIsAutoBrightnessMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+
+		void HandleSetAutoBrightnessMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call,
+			std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+
 		void HandleIsAnimateMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
 		void HandleSetAnimateMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call,

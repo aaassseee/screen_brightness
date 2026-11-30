@@ -155,6 +155,43 @@ Widget build(BuildContext context) {
 }
 ```
 
+#### Auto brightness
+```dart
+bool? isAutoBrightness;
+
+Future<void> getIsAutoBrightnessSetting() async {
+  final isAutoBrightness = await ScreenBrightness.instance.isAutoBrightness;
+  setState(() {
+    this.isAutoBrightness = isAutoBrightness;
+  });
+}
+
+@override
+Widget build(BuildContext context) {
+  // null means the platform cannot report or change this setting.
+  if (isAutoBrightness == null) {
+    return const Text('Auto brightness is not supported');
+  }
+  return Switch(
+    value: isAutoBrightness!,
+    onChanged: (value) async {
+      await ScreenBrightness.instance.setAutoBrightness(value);
+      await getIsAutoBrightnessSetting();
+    },
+  );
+}
+```
+
+`isAutoBrightness` returns `null` on platforms that cannot report the setting
+(iOS, macOS, Windows and OHOS in this version) and on Android when the system
+setting is not available.
+
+`setAutoBrightness` throws a `PlatformException` with code `-1` and message
+`Unable to change auto brightness mode` when the platform cannot change the
+setting, so check `isAutoBrightness` before calling it. On Android the same error
+is thrown when the `WRITE_SETTINGS` permission has not been granted yet, the
+system settings page is opened so the user can grant the permission and retry.
+
 #### Can change system brightness
 ```dart
 

@@ -138,6 +138,24 @@ abstract class ScreenBrightnessPlatform extends PlatformInterface {
     throw UnimplementedError('setAutoReset has not been implemented.');
   }
 
+  /// Returns boolean (nullable) to identify whether system automatic/adaptive
+  /// brightness is enabled.
+  ///
+  /// On platforms that don't support querying this setting this returns null.
+  Future<bool?> get isAutoBrightness async {
+    throw UnimplementedError('isAutoBrightness has not been implemented.');
+  }
+
+  /// Set system automatic/adaptive brightness on or off.
+  ///
+  /// On Android this toggles Settings.System.SCREEN_BRIGHTNESS_MODE.
+  ///
+  /// Implementations must report a platform error when the setting cannot be
+  /// changed instead of silently ignoring the request.
+  Future<void> setAutoBrightness(bool isAutoBrightness) async {
+    throw UnimplementedError('setAutoBrightness has not been implemented.');
+  }
+
   /// Returns boolean to identify will animate when application screen brightness
   /// change.
   ///

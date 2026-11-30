@@ -1,3 +1,16 @@
+## Unreleased
+
+### Feature
+
+* add `isAutoBrightness` and `setAutoBrightness` (reports the setting as unsupported)
+
+### Fix
+
+* replace the `Thread.sleep` based brightness animation with `CADisplayLink` so it always ends on the target brightness
+* finish a running restore animation when the app enters background, `CADisplayLink` stops ticking there
+* stop the running animation when the engine is detached
+* clamp the incoming brightness into `0.0` - `1.0` before applying it
+
 ## 2.1.5
 
 ### Fix

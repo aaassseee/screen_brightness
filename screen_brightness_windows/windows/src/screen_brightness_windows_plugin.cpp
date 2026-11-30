@@ -1,5 +1,7 @@
 #include "../include/screen_brightness_windows/screen_brightness_windows_plugin.h"
 
+#include <algorithm>
+
 #pragma comment(lib, "Dxva2.lib")
 
 namespace screen_brightness
@@ -127,6 +129,18 @@ namespace screen_brightness
 			return;
 		}
 
+		if (method_call.method_name() == "isAutoBrightness")
+		{
+			HandleIsAutoBrightnessMethodCall(std::move(result));
+			return;
+		}
+
+		if (method_call.method_name() == "setAutoBrightness")
+		{
+			HandleSetAutoBrightnessMethodCall(method_call, std::move(result));
+			return;
+		}
+
 		if (method_call.method_name() == "isAnimate")
 		{
 			HandleIsAnimateMethodCall(std::move(result));
@@ -175,7 +189,9 @@ namespace screen_brightness
 			return;
 		}
 
-		const long brightness_value = GetScreenBrightnessValueByPercentage(brightness);
+		const double clamped_brightness = std::clamp(brightness, 0.0, 1.0);
+
+		const long brightness_value = GetScreenBrightnessValueByPercentage(clamped_brightness);
 		try
 		{
 			system_screen_brightness_ = brightness_value;
@@ -247,7 +263,8 @@ namespace screen_brightness
 			return;
 		}
 
-		const long brightness_value = GetScreenBrightnessValueByPercentage(brightness);
+		const double clamped_brightness = std::clamp(brightness, 0.0, 1.0);
+		const long brightness_value = GetScreenBrightnessValueByPercentage(clamped_brightness);
 		try
 		{
 			SetScreenBrightness(brightness_value);
@@ -319,6 +336,20 @@ namespace screen_brightness
 
 		is_auto_reset_ = is_auto_reset;
 		result->Success(nullptr);
+	}
+
+	void ScreenBrightnessWindowsPlugin::HandleIsAutoBrightnessMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
+	{
+		// Windows does not expose a simple API for adaptive brightness across all systems in this plugin.
+		// Return null to indicate the setting is unknown/unsupported.
+		result->Success(nullptr);
+	}
+
+	void ScreenBrightnessWindowsPlugin::HandleSetAutoBrightnessMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call, const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
+	{
+		// Report the unsupported operation instead of pretending it was applied,
+		// so callers can react to it.
+		result->Error("-1", "Unable to change auto brightness mode");
 	}
 
 	void ScreenBrightnessWindowsPlugin::HandleIsAnimateMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)

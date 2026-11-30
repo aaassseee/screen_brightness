@@ -1,3 +1,18 @@
+## Unreleased
+
+### Feature
+
+* add `isAutoBrightness` and `setAutoBrightness` to read and change the system automatic/adaptive brightness
+* clamp `setSystemScreenBrightness` and `setApplicationScreenBrightness` values into `0.0` - `1.0`
+
+### Fix
+
+* [screen_brightness_ios](../screen_brightness_ios) brightness animation stops before reaching the target value
+
+### Internal
+
+* override the federated packages with `pubspec_overrides.yaml` instead of `dependency_overrides` in `pubspec.yaml`
+
 ## 2.1.12
 
 ### Fix
