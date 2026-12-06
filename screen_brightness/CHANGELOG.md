@@ -11,6 +11,7 @@
   * Linux uses `/sys/class/backlight`, then X11 XRandR, then logind for brightness
   * `isAutoReset` and `isAnimate` default to `true` and application lifecycle changes reset the brightness like the other platforms
   * automatic brightness is read/written/streamed on GNOME and reported as unsupported elsewhere
+  * `setSystemScreenBrightness`, `setApplicationScreenBrightness` and `resetApplicationScreenBrightness` throw a `PlatformException` with code `-1` when no backend can apply the value (no backlight device, sandbox without device access, ...), so gate the UI with `canChangeSystemBrightness`
 
 ### Behavior change
 

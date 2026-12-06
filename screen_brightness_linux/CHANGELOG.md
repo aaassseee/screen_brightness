@@ -24,12 +24,17 @@
 * writing `0` to a sysfs backlight no longer turns the panel fully off, the raw value is floored at `1`
 * `canChangeSystemBrightness` only checked whether the system bus was reachable and reported `true` on machines without any backlight device; a sysfs device is required for the logind fallback now
 * cache the discovered sysfs device so the 1 Hz brightness poll does not rescan `/sys/class/backlight` on every tick
-* connect the toplevel window signals with `g_signal_connect_object()` and a weak pointer, so a window destroyed before the plugin cannot leave dangling handlers behind
+* connect the toplevel window signals with `g_signal_connect_object()` and a weak pointer, so a window destroyed before the plugin can leave dangling handlers behind
 * drop the `net.hadess.SensorProxy` probe, it only emitted a debug message but spent a blocking system bus round trip during plugin registration
+* the `FlValue` handed to `fl_method_call_respond_success()` and `fl_event_channel_send()` is borrowed by those functions, but it was created inline and never unreferenced, so every reply and every emitted event leaked one `FlValue`; the values are held by `g_autoptr` now
+* `canChangeSystemBrightness` can open an X display and query the system bus, so the answer is memoized for two seconds; a failed brightness write invalidates that cache so the answer cannot claim a backend that just refused to work
+* the sysfs device discovery no longer reads the current brightness (only `ReadSysfsCurrent()` does), and the `0.0` - `1.0` clamp has a single source of truth in `BrightnessValue()`
+* document why a failed brightness *write* does not invalidate the discovered-device cache while a failed *read* does
 
 ### Tests
 
 * add `test/cpp/brightness_backend_test.cc` covering the device scoring and the brightness value mapping, built and executed by the Linux CI job
+* the tests can also be built through CMake (`-DSCREEN_BRIGHTNESS_LINUX_BUILD_TESTS=ON`, registered with `ctest`) or with `tools/run_backend_tests.sh`, without any extra dependency
 
 ## 0.1.0-dev.1
 

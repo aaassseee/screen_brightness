@@ -55,11 +55,12 @@ namespace {
 
 constexpr char kBacklightSysfsRoot[] = "/sys/class/backlight";
 
-// A backlight device discovered through sysfs.
+// A backlight device discovered through sysfs. Only the values that cannot
+// change while the process runs are stored here; the current brightness is read
+// by ReadSysfsCurrent().
 struct SysfsBacklight {
   gchar* name = nullptr;
   double maximum = 0;
-  double current = 0;
 };
 
 bool ReadDoubleFromFile(const gchar* path, double& value) {
@@ -107,7 +108,6 @@ bool DiscoverSysfsBacklight(SysfsBacklight& backlight) {
 
   gchar* best_name = nullptr;
   double best_maximum = 0;
-  double best_current = 0;
   int best_score = -1;
 
   const gchar* entry = nullptr;
@@ -122,17 +122,6 @@ bool DiscoverSysfsBacklight(SysfsBacklight& backlight) {
     g_free(maximum_path);
 
     if (has_maximum) {
-      gchar* brightness_path =
-          g_build_filename(device_directory, "brightness", nullptr);
-      double current = 0;
-      if (!ReadDoubleFromFile(brightness_path, current)) {
-        gchar* actual_path =
-            g_build_filename(device_directory, "actual_brightness", nullptr);
-        ReadDoubleFromFile(actual_path, current);
-        g_free(actual_path);
-      }
-      g_free(brightness_path);
-
       gchar* type_path = g_build_filename(device_directory, "type", nullptr);
       gchar* type = ReadTrimmedFile(type_path);
       g_free(type_path);
@@ -143,7 +132,6 @@ bool DiscoverSysfsBacklight(SysfsBacklight& backlight) {
         g_free(best_name);
         best_name = g_strdup(entry);
         best_maximum = maximum;
-        best_current = current;
         best_score = score;
       }
     }
@@ -159,15 +147,20 @@ bool DiscoverSysfsBacklight(SysfsBacklight& backlight) {
 
   backlight.name = best_name;
   backlight.maximum = best_maximum;
-  backlight.current = best_current;
   return true;
 }
 
 // Sysfs backlight devices do not change while the plugin runs, so the device
 // that was discovered once is cached to keep the live brightness poll cheap:
 // the scan opens /sys/class/backlight and reads up to four attribute files per
-// device, which otherwise happens once per poll tick. A failed read invalidates
-// the cache so a hot-plugged device is picked up again.
+// device, which otherwise happens once per poll tick.
+//
+// A failed *read* invalidates the cache so a hot-plugged device is picked up
+// again. A failed *write* deliberately does not: the common failure is a
+// permission error (EACCES) rather than a missing device, and rescanning on every
+// write would be wasted work. A device that disappeared is therefore dropped by
+// the next read, which the poll performs once per second while a stream is
+// listened to.
 //
 // Every caller runs on the GTK main thread (method calls, event channel
 // handlers and the brightness poll timeout), so no locking is required.
@@ -321,6 +314,9 @@ bool WriteLogindBrightness(const gchar* name, double maximum, double percentage)
 // whole Flutter application down when the X server rejects a request (for
 // example a BadValue for an out of range Backlight property). Capture the error
 // for the duration of a call and restore the previous handler afterwards.
+//
+// Replacing the process wide handler is safe here because every X11 call in this
+// backend runs on the GTK main thread and the scopes never nest.
 bool g_x11_error_occurred = false;
 
 int HandleX11Error(Display* display, XErrorEvent* event) {
@@ -469,63 +465,22 @@ bool WriteX11Brightness(double percentage) {
   return written;
 }
 
-}  // namespace
+// canChangeSystemBrightness() can be called from UI code on every frame, and
+// answering it may open an X display and query the system bus, so the answer is
+// memoized. The cache is invalidated when a write proves it wrong, so this value
+// and WriteBrightness() always tell the same story.
+//
+// Like the sysfs device cache, this state is only touched from the GTK main
+// thread (method channel handlers), so no synchronization is needed.
+bool g_can_change_brightness = false;
+gint64 g_can_change_brightness_expires_at = 0;
 
-bool ReadBrightness(double& minimum, double& maximum, double& current,
-                    gchar** device_name) {
-  if (device_name != nullptr) {
-    *device_name = nullptr;
-  }
-
-  gchar* name = nullptr;
-  double device_maximum = 0;
-  if (ResolveSysfsBacklight(&name, &device_maximum)) {
-    double device_current = 0;
-    if (ReadSysfsCurrent(name, device_current)) {
-      minimum = 0;
-      maximum = device_maximum;
-      current = device_current;
-      if (device_name != nullptr) {
-        *device_name = name;
-      } else {
-        g_free(name);
-      }
-      return true;
-    }
-
-    // The device disappeared or stopped being readable, rediscover it next time
-    // instead of polling a stale device forever.
-    InvalidateSysfsBacklightCache();
-  }
-  g_free(name);
-
-  return ReadX11Brightness(minimum, maximum, current);
+// Makes the next CanChangeBrightness() call re-run the probe.
+void InvalidateCanChangeBrightnessCache() {
+  g_can_change_brightness_expires_at = 0;
 }
 
-bool WriteBrightness(double percentage) {
-  if (std::isnan(percentage)) {
-    return false;
-  }
-  const double clamped = std::min(std::max(percentage, 0.0), 1.0);
-
-  gchar* name = nullptr;
-  double maximum = 0;
-  const bool has_sysfs = ResolveSysfsBacklight(&name, &maximum);
-
-  bool applied = false;
-  if (has_sysfs && WriteSysfsBrightness(name, maximum, clamped)) {
-    applied = true;
-  } else if (WriteX11Brightness(clamped)) {
-    applied = true;
-  } else if (has_sysfs && WriteLogindBrightness(name, maximum, clamped)) {
-    applied = true;
-  }
-
-  g_free(name);
-  return applied;
-}
-
-bool CanChangeBrightness() {
+bool ProbeCanChangeBrightness() {
   gchar* name = nullptr;
   double maximum = 0;
   const bool has_sysfs = ResolveSysfsBacklight(&name, &maximum);
@@ -568,6 +523,84 @@ bool CanChangeBrightness() {
   return false;
 }
 
+}  // namespace
+
+bool ReadBrightness(double& minimum, double& maximum, double& current,
+                    gchar** device_name) {
+  if (device_name != nullptr) {
+    *device_name = nullptr;
+  }
+
+  gchar* name = nullptr;
+  double device_maximum = 0;
+  if (ResolveSysfsBacklight(&name, &device_maximum)) {
+    double device_current = 0;
+    if (ReadSysfsCurrent(name, device_current)) {
+      minimum = 0;
+      maximum = device_maximum;
+      current = device_current;
+      if (device_name != nullptr) {
+        *device_name = name;
+      } else {
+        g_free(name);
+      }
+      return true;
+    }
+
+    // The device disappeared or stopped being readable, rediscover it next time
+    // instead of polling a stale device forever.
+    InvalidateSysfsBacklightCache();
+  }
+  g_free(name);
+
+  return ReadX11Brightness(minimum, maximum, current);
+}
+
+bool WriteBrightness(double percentage) {
+  // NaN cannot be ordered against the supported range, so it is rejected instead
+  // of being mapped to 0 by BrightnessValue() (which would turn the screen down).
+  if (std::isnan(percentage)) {
+    return false;
+  }
+
+  // The 0.0 - 1.0 clamp lives in BrightnessValue() so the conversion has a single
+  // source of truth.
+  gchar* name = nullptr;
+  double maximum = 0;
+  const bool has_sysfs = ResolveSysfsBacklight(&name, &maximum);
+
+  bool applied = false;
+  if (has_sysfs && WriteSysfsBrightness(name, maximum, percentage)) {
+    applied = true;
+  } else if (WriteX11Brightness(percentage)) {
+    applied = true;
+  } else if (has_sysfs && WriteLogindBrightness(name, maximum, percentage)) {
+    applied = true;
+  }
+
+  if (!applied) {
+    // No backend could apply the value, so a memoized canChangeSystemBrightness
+    // answer is stale: let the next call re-evaluate it.
+    InvalidateCanChangeBrightnessCache();
+  }
+
+  g_free(name);
+  return applied;
+}
+
+bool CanChangeBrightness() {
+  // Long enough to absorb a burst of calls from UI code, short enough that a newly
+  // granted permission is picked up almost immediately.
+  constexpr gint64 kCacheLifetimeMicroseconds = 2 * G_USEC_PER_SEC;
+
+  const gint64 now = g_get_monotonic_time();
+  if (now < g_can_change_brightness_expires_at) {
+    return g_can_change_brightness;
+  }
+
+  g_can_change_brightness = ProbeCanChangeBrightness();
+  g_can_change_brightness_expires_at = now + kCacheLifetimeMicroseconds;
+  return g_can_change_brightness;
+}
+
 }  // namespace screen_brightness_linux
-
-

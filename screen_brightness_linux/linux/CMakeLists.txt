@@ -56,3 +56,40 @@ set(screen_brightness_linux_bundled_libraries
   ""
   PARENT_SCOPE
 )
+
+# === Tests ===
+# The brightness value mapping and the backlight device scoring are unit tested
+# without the Flutter engine, so the test binary only needs gio and x11/xrandr.
+# The tests are opt in, for example from the example app directory:
+#
+#   flutter build linux --debug                 # generates the CMake build
+#   cmake -DSCREEN_BRIGHTNESS_LINUX_BUILD_TESTS=ON build/linux/x64/debug
+#   cmake --build build/linux/x64/debug --target screen_brightness_linux_test
+#   (cd build/linux/x64/debug/plugins/screen_brightness_linux && ctest --output-on-failure)
+#
+# `ctest --test-dir` is avoided on purpose: it needs CMake 3.20 while this file
+# still supports 3.10.
+#
+# `bash tools/run_backend_tests.sh` builds and runs the same tests without CMake,
+# which is what the CI job uses. The release configuration is not built here
+# because the plugin target already compiles these sources with -O3 -DNDEBUG in a
+# release build of the example.
+option(SCREEN_BRIGHTNESS_LINUX_BUILD_TESTS
+       "Build the screen_brightness_linux unit tests" OFF)
+
+if(SCREEN_BRIGHTNESS_LINUX_BUILD_TESTS)
+  enable_testing()
+
+  set(TEST_RUNNER "${PROJECT_NAME}_test")
+  add_executable(${TEST_RUNNER}
+    "${CMAKE_CURRENT_SOURCE_DIR}/brightness_backend.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../test/cpp/brightness_backend_test.cc"
+  )
+
+  apply_standard_settings(${TEST_RUNNER})
+  target_include_directories(${TEST_RUNNER} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(${TEST_RUNNER} PRIVATE PkgConfig::GIO)
+  target_link_libraries(${TEST_RUNNER} PRIVATE PkgConfig::X11)
+
+  add_test(NAME ${TEST_RUNNER} COMMAND ${TEST_RUNNER})
+endif()

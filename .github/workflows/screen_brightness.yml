@@ -79,15 +79,7 @@ jobs:
             libgtk-3-dev liblzma-dev libx11-dev libxrandr-dev
 
       - name: Build and run the brightness backend unit tests
-        run: |
-          mkdir -p build
-          g++ -std=c++14 -Wall -Werror \
-            -I screen_brightness_linux/linux \
-            screen_brightness_linux/test/cpp/brightness_backend_test.cc \
-            screen_brightness_linux/linux/brightness_backend.cc \
-            $(pkg-config --cflags --libs gio-2.0 glib-2.0 x11 xrandr) \
-            -o build/brightness_backend_test
-          ./build/brightness_backend_test
+        run: bash screen_brightness_linux/tools/run_backend_tests.sh
 
       - name: Install Flutter action
         uses: subosito/flutter-action@v2
@@ -108,10 +100,15 @@ jobs:
           flutter pub get
           flutter test
 
-      # Compiles the plugin (with -Wall -Werror) and links it into an
-      # application, so a broken GTK/X11/XRandR/GSettings build cannot land.
-      - name: Build screen_brightness example for Linux
+      # Compiles the plugin (with -Wall -Werror) and links it into an application,
+      # so a broken GTK/X11/XRandR/GSettings build cannot land.
+      - name: Build screen_brightness example for Linux (debug)
         working-directory: ./screen_brightness/example
         run: |
           flutter pub get
           flutter build linux --debug
+
+      # Release builds add -O3 -DNDEBUG, which enables a different warning set.
+      - name: Build screen_brightness example for Linux (release)
+        working-directory: ./screen_brightness/example
+        run: flutter build linux --release

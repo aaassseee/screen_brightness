@@ -27,6 +27,25 @@ While the system or application brightness stream is listened to, the plugin pol
 
 Flatpak, Snap and other sandboxed runtimes cannot read or write `/sys/class/backlight`, cannot use the X11 `Backlight` property and are normally not allowed to call `org.freedesktop.login1.Session.SetBrightness` either. Grant the sandbox device access (for example `--device=all` on Flatpak) or keep the `screen_brightness` application brightness override on the Flutter side when the app runs sandboxed.
 
+## Tests
+
+The brightness value mapping and the backlight device scoring live in `linux/brightness_backend.{h,cc}` so they can be unit tested without the Flutter engine or a running desktop session:
+
+```bash
+# zero dependencies: builds and runs the test binary with g++ (or $CXX).
+# The script is invoked through bash so it works without a checked in exec bit.
+bash tools/run_backend_tests.sh
+
+# or through the CMake build that the example already generates.
+# These commands are relative to screen_brightness_linux/example:
+cd example && flutter build linux --debug
+cmake -DSCREEN_BRIGHTNESS_LINUX_BUILD_TESTS=ON build/linux/x64/debug
+cmake --build build/linux/x64/debug --target screen_brightness_linux_test
+(cd build/linux/x64/debug/plugins/screen_brightness_linux && ctest --output-on-failure)
+```
+
+`flutter test` does not run them: they cover the native backend, not Dart code. The example app's widget tests (`example/test`) cover the Dart side.
+
 ## Usage
 
 This package is [endorsed](https://flutter.dev/docs/development/packages-and-plugins/developing-packages#endorsed-federated-plugin), which means you can simply use `screen_brightness`

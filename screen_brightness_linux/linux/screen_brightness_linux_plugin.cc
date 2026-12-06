@@ -222,6 +222,8 @@ static double screen_brightness_linux_plugin_brightness_percentage(double minimu
 
 // Clamps a brightness value received from Dart. The `ScreenBrightness` facade
 // already clamps, but `ScreenBrightnessPlatform` can also be used directly.
+// Both callers reject NaN with `-2` before calling this, the NaN branch is only
+// kept as defence in depth so a future caller cannot turn the screen down.
 static double screen_brightness_linux_plugin_clamp_brightness(double brightness) {
     if (std::isnan(brightness)) {
         return 0;
@@ -242,9 +244,10 @@ screen_brightness_linux_plugin_handle_system_screen_brightness_changed(ScreenBri
         return;
     }
 
+    g_autoptr(FlValue) value = fl_value_new_float(brightness);
     g_autoptr(GError) error = nullptr;
-    if (!fl_event_channel_send(self->system_screen_brightness_changed_event_channel,
-                               fl_value_new_float(brightness), nullptr, &error)) {
+    if (!fl_event_channel_send(self->system_screen_brightness_changed_event_channel, value,
+                               nullptr, &error)) {
         g_warning("Failed to send system brightness event: %s",
                   error != nullptr ? error->message : "unknown error");
     }
@@ -258,9 +261,10 @@ screen_brightness_linux_plugin_handle_application_screen_brightness_changed(Scre
         return;
     }
 
+    g_autoptr(FlValue) value = fl_value_new_float(brightness);
     g_autoptr(GError) error = nullptr;
-    if (!fl_event_channel_send(self->application_screen_brightness_changed_event_channel,
-                               fl_value_new_float(brightness), nullptr, &error)) {
+    if (!fl_event_channel_send(self->application_screen_brightness_changed_event_channel, value,
+                               nullptr, &error)) {
         g_warning("Failed to send application brightness event: %s",
                   error != nullptr ? error->message : "unknown error");
     }
@@ -358,8 +362,13 @@ screen_brightness_linux_plugin_handle_get_system_screen_brightness_method_call(S
         return;
     }
 
-    fl_method_call_respond_success(method_call, fl_value_new_float(self->system_brightness_),
-                                   nullptr);
+    // The response value is owned by the caller: fl_value_new_*() returns a new
+    // reference that fl_method_call_respond_success() borrows, so it is held by
+    // a g_autoptr here instead of being passed inline (which would leak it).
+    // The function's return value is ignored on purpose - there is nothing
+    // sensible to do when the reply cannot be delivered.
+    g_autoptr(FlValue) result = fl_value_new_float(self->system_brightness_);
+    fl_method_call_respond_success(method_call, result, nullptr);
 }
 
 static void
@@ -423,7 +432,8 @@ screen_brightness_linux_plugin_handle_get_application_screen_brightness_method_c
     const double brightness_percentage = screen_brightness_linux_plugin_brightness_percentage(
             minimum_brightness, maximum_brightness, current_brightness);
 
-    fl_method_call_respond_success(method_call, fl_value_new_float(brightness_percentage), nullptr);
+    g_autoptr(FlValue) result = fl_value_new_float(brightness_percentage);
+    fl_method_call_respond_success(method_call, result, nullptr);
 }
 
 static void
@@ -489,13 +499,14 @@ screen_brightness_linux_plugin_handle_reset_application_screen_brightness_method
 static void
 screen_brightness_linux_plugin_handle_has_application_screen_brightness_changed_method_call(ScreenBrightnessLinuxPlugin *self,
                                                                                              FlMethodCall *method_call) {
-    fl_method_call_respond_success(method_call,
-                                   fl_value_new_bool(self->application_brightness_ != -1), nullptr);
+    g_autoptr(FlValue) result = fl_value_new_bool(self->application_brightness_ != -1);
+    fl_method_call_respond_success(method_call, result, nullptr);
 }
 
 static void screen_brightness_linux_plugin_handle_is_auto_reset_method_call(ScreenBrightnessLinuxPlugin *self,
                                                                              FlMethodCall *method_call) {
-    fl_method_call_respond_success(method_call, fl_value_new_bool(self->is_auto_reset_), nullptr);
+    g_autoptr(FlValue) result = fl_value_new_bool(self->is_auto_reset_);
+    fl_method_call_respond_success(method_call, result, nullptr);
 }
 
 static void screen_brightness_linux_plugin_handle_set_auto_reset_method_call(ScreenBrightnessLinuxPlugin *self,
@@ -521,7 +532,8 @@ static void screen_brightness_linux_plugin_handle_set_auto_reset_method_call(Scr
 
 static void screen_brightness_linux_plugin_handle_is_animate_method_call(ScreenBrightnessLinuxPlugin *self,
                                                                           FlMethodCall *method_call) {
-    fl_method_call_respond_success(method_call, fl_value_new_bool(self->is_animate_), nullptr);
+    g_autoptr(FlValue) result = fl_value_new_bool(self->is_animate_);
+    fl_method_call_respond_success(method_call, result, nullptr);
 }
 
 static void screen_brightness_linux_plugin_handle_set_animate_method_call(ScreenBrightnessLinuxPlugin *self,
@@ -548,8 +560,9 @@ static void screen_brightness_linux_plugin_handle_set_animate_method_call(Screen
 static void screen_brightness_linux_plugin_handle_can_change_system_brightness_method_call(ScreenBrightnessLinuxPlugin *self,
                                                                                             FlMethodCall *method_call) {
     (void)self;
-    fl_method_call_respond_success(
-            method_call, fl_value_new_bool(screen_brightness_linux::CanChangeBrightness()), nullptr);
+    g_autoptr(FlValue) result =
+            fl_value_new_bool(screen_brightness_linux::CanChangeBrightness());
+    fl_method_call_respond_success(method_call, result, nullptr);
 }
 
 static void screen_brightness_linux_plugin_handle_auto_brightness_changed(ScreenBrightnessLinuxPlugin *self,
@@ -559,9 +572,10 @@ static void screen_brightness_linux_plugin_handle_auto_brightness_changed(Screen
         return;
     }
 
+    g_autoptr(FlValue) value = fl_value_new_bool(is_auto_brightness != FALSE);
     g_autoptr(GError) error = nullptr;
-    if (!fl_event_channel_send(self->auto_brightness_changed_event_channel,
-                               fl_value_new_bool(is_auto_brightness != FALSE), nullptr, &error)) {
+    if (!fl_event_channel_send(self->auto_brightness_changed_event_channel, value, nullptr,
+                               &error)) {
         g_warning("Failed to send auto brightness event: %s",
                   error != nullptr ? error->message : "unknown error");
     }
@@ -569,18 +583,21 @@ static void screen_brightness_linux_plugin_handle_auto_brightness_changed(Screen
 
 static void screen_brightness_linux_plugin_handle_is_auto_brightness_method_call(
         ScreenBrightnessLinuxPlugin *self, FlMethodCall *method_call) {
-    if (self->auto_brightness == nullptr || !self->auto_brightness->IsSupported()) {
-        fl_method_call_respond_success(method_call, fl_value_new_null(), nullptr);
-        return;
+    // A null result means "this desktop cannot report the setting", the same
+    // value the Windows, macOS, iOS and OHOS implementations return.
+    g_autoptr(FlValue) result = nullptr;
+
+    if (self->auto_brightness != nullptr && self->auto_brightness->IsSupported()) {
+        bool is_auto_brightness = false;
+        if (self->auto_brightness->Get(is_auto_brightness)) {
+            result = fl_value_new_bool(is_auto_brightness);
+        }
     }
 
-    bool is_auto_brightness = false;
-    if (!self->auto_brightness->Get(is_auto_brightness)) {
-        fl_method_call_respond_success(method_call, fl_value_new_null(), nullptr);
-        return;
+    if (result == nullptr) {
+        result = fl_value_new_null();
     }
-
-    fl_method_call_respond_success(method_call, fl_value_new_bool(is_auto_brightness), nullptr);
+    fl_method_call_respond_success(method_call, result, nullptr);
 }
 
 static void screen_brightness_linux_plugin_handle_set_auto_brightness_method_call(
