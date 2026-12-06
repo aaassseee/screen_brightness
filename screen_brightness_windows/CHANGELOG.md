@@ -1,3 +1,16 @@
+## Unreleased
+
+### Feature
+
+* add `isAutoBrightness` and `setAutoBrightness` (reports the setting as unsupported)
+* register the `auto_brightness_changed` event channel, it never emits because Windows cannot report the setting
+* `setAutoBrightness` reports `-2` when the `isAutoBrightness` argument is missing
+
+### Fix
+
+* clamp the incoming brightness into `0.0` - `1.0` before applying it
+* report `-2` instead of throwing when the `brightness`, `isAutoReset` or `isAnimate` argument is missing or has the wrong type
+
 ## 2.1.2
 
 ### Internal

@@ -1,3 +1,19 @@
+## Unreleased
+
+### Feature
+
+* add `isAutoBrightness` and `setAutoBrightness` (reports the setting as unsupported)
+* register the `auto_brightness_changed` event channel, it never emits because OHOS cannot report the setting
+* `setAutoBrightness` reports `-2` when the `isAutoBrightness` argument is missing
+
+### Fix
+
+* treat a non numeric brightness argument as an error instead of applying `NaN`
+* clamp the incoming non negative brightness into `0.0` - `1.0` before applying it
+* keep the cached application brightness and the emitted stream event in sync with the applied value
+* report `hasApplicationScreenBrightnessChanged` as false again after `resetApplicationScreenBrightness`
+* attach the stream handler to the system brightness changed event channel instead of the application one
+
 ## 2.1.4
 
 ### Internal

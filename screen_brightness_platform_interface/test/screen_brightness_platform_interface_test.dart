@@ -28,6 +28,7 @@ void main() {
   group('plugin test', () {
     double? systemBrightness;
     double? applicationBrightness;
+    bool? isAutoBrightness = true;
     bool isAutoReset = true;
     bool isAnimate = true;
     bool canChangeSystemBrightness = true;
@@ -36,9 +37,13 @@ void main() {
         MethodChannel(pluginEventChannelApplicationBrightnessChangedName);
     const pluginEventChannelSystemBrightnessChanged =
         MethodChannel(pluginEventChannelSystemBrightnessChangedName);
+    const pluginEventChannelAutoBrightnessChanged =
+        MethodChannel(pluginEventChannelAutoBrightnessChangedName);
 
     setUp(() {
       systemBrightness = 0.5;
+      applicationBrightness = null;
+      isAutoBrightness = true;
       methodChannelScreenBrightness = MethodChannelScreenBrightness();
 
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -71,11 +76,19 @@ void main() {
             isAutoReset = call.arguments['isAutoReset'];
             return null;
 
+          case methodNameIsAutoBrightness:
+            return isAutoBrightness;
+
+          case methodNameSetAutoBrightness:
+            isAutoBrightness = call.arguments['isAutoBrightness'];
+            return null;
+
           case methodNameIsAnimate:
             return isAnimate;
 
           case methodNameSetAnimate:
             isAnimate = call.arguments['isAnimate'];
+            return null;
 
           case methodNameCanChangeSystemBrightness:
             return canChangeSystemBrightness;
@@ -129,6 +142,29 @@ void main() {
 
         return null;
       });
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pluginEventChannelAutoBrightnessChanged,
+              (call) async {
+        switch (call.method) {
+          case 'listen':
+            await TestDefaultBinaryMessengerBinding
+                .instance.defaultBinaryMessenger
+                .handlePlatformMessage(
+              pluginEventChannelAutoBrightnessChanged.name,
+              pluginEventChannelAutoBrightnessChanged.codec
+                  .encodeSuccessEnvelope(true),
+              (_) {},
+            );
+            break;
+
+          case 'cancel':
+          default:
+            return null;
+        }
+
+        return null;
+      });
     });
 
     tearDown(() {
@@ -140,6 +176,9 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
               pluginEventChannelSystemBrightnessChanged, null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+              pluginEventChannelAutoBrightnessChanged, null);
     });
 
     test('get platform instance', () {
@@ -282,6 +321,48 @@ void main() {
       expect(await methodChannelScreenBrightness.isAnimate, true);
     });
 
+    test('is auto brightness', () async {
+      expect(await methodChannelScreenBrightness.isAutoBrightness, true);
+
+      await methodChannelScreenBrightness.setAutoBrightness(false);
+      expect(await methodChannelScreenBrightness.isAutoBrightness, false);
+
+      await methodChannelScreenBrightness.setAutoBrightness(true);
+      expect(await methodChannelScreenBrightness.isAutoBrightness, true);
+    });
+
+    test('is auto brightness with null', () async {
+      isAutoBrightness = null;
+      expect(await methodChannelScreenBrightness.isAutoBrightness, isNull);
+    });
+
+    test('on auto brightness changed', () async {
+      final result =
+          await methodChannelScreenBrightness.onAutoBrightnessChanged.first;
+      expect(result, true);
+    });
+
+    test('set application screen brightness rejects negative value', () async {
+      Object? error;
+      try {
+        await methodChannelScreenBrightness.setApplicationScreenBrightness(-1);
+      } catch (e) {
+        error = e;
+      }
+
+      // The range guard lives here, so negative values never reach the native
+      // side. Use resetApplicationScreenBrightness to remove the override.
+      expect(error, isA<RangeError>());
+    });
+
+    test('set application screen brightness accepts boundaries', () async {
+      await methodChannelScreenBrightness.setApplicationScreenBrightness(0.0);
+      expect(await methodChannelScreenBrightness.application, 0.0);
+
+      await methodChannelScreenBrightness.setApplicationScreenBrightness(1.0);
+      expect(await methodChannelScreenBrightness.application, 1.0);
+    });
+
     test('can change system brightness', () async {
       expect(
           await methodChannelScreenBrightness.canChangeSystemBrightness, true);
@@ -347,6 +428,18 @@ void main() {
 
     test('unimplemented set animate', () {
       expect(() => platform.setAnimate(true), throwsUnimplementedError);
+    });
+
+    test('unimplemented is auto brightness', () {
+      expect(() => platform.isAutoBrightness, throwsUnimplementedError);
+    });
+
+    test('unimplemented set auto brightness', () {
+      expect(() => platform.setAutoBrightness(true), throwsUnimplementedError);
+    });
+
+    test('unimplemented on auto brightness changed stream', () {
+      expect(() => platform.onAutoBrightnessChanged, throwsUnimplementedError);
     });
 
     test('unimplemented can change system brightness', () {

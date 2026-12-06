@@ -1,0 +1,18 @@
+# Local overrides used only while working inside this repository.
+#
+# Unlike `dependency_overrides` in pubspec.yaml, this file is ignored when the
+# package is published, so the published package keeps resolving the released
+# federated implementations while the repository tests the local sources.
+dependency_overrides:
+  screen_brightness_platform_interface:
+    path: ../screen_brightness_platform_interface
+  screen_brightness_android:
+    path: ../screen_brightness_android
+  screen_brightness_ios:
+    path: ../screen_brightness_ios
+  screen_brightness_macos:
+    path: ../screen_brightness_macos
+  screen_brightness_windows:
+    path: ../screen_brightness_windows
+  screen_brightness_ohos:
+    path: ../screen_brightness_ohos

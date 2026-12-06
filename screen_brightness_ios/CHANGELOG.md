@@ -1,3 +1,18 @@
+## Unreleased
+
+### Feature
+
+* add `isAutoBrightness` and `setAutoBrightness` (reports the setting as unsupported)
+* register the `auto_brightness_changed` event channel, it never emits because iOS cannot report the setting
+* `setAutoBrightness` reports `-2` when the `isAutoBrightness` argument is missing
+
+### Fix
+
+* replace the `Thread.sleep` based brightness animation with `CADisplayLink` so it always ends on the target brightness
+* finish a running restore animation when the app enters background, `CADisplayLink` stops ticking there
+* stop the running animation when the engine is detached
+* clamp the incoming brightness into `0.0` - `1.0` before applying it
+
 ## 2.1.5
 
 ### Fix

@@ -14,6 +14,8 @@ late StreamController<double> screenBrightnessController;
 
 late StreamController<double> systemScreenBrightnessController;
 
+late StreamController<bool> autoBrightnessController;
+
 class MockScreenBrightnessPlatform
     with MockPlatformInterfaceMixin
     implements ScreenBrightnessPlatform {
@@ -24,6 +26,7 @@ class MockScreenBrightnessPlatform
   bool _isAutoReset = true;
   bool _isAnimate = true;
   final _canChangeSystemBrightness = true;
+  bool? _isAutoBrightness = true;
 
   @override
   Future<double> get system => Future.value(_systemBrightness);
@@ -70,6 +73,21 @@ class MockScreenBrightnessPlatform
   }
 
   @override
+  Future<bool?> get isAutoBrightness async => _isAutoBrightness;
+
+  @override
+  Future<void> setAutoBrightness(bool isAutoBrightness) async {
+    _isAutoBrightness = isAutoBrightness;
+  }
+
+  @override
+  Stream<bool> get onAutoBrightnessChanged => autoBrightnessController.stream;
+
+  void setIsAutoBrightness(bool? isAutoBrightness) {
+    _isAutoBrightness = isAutoBrightness;
+  }
+
+  @override
   Future<bool> get isAnimate async => _isAnimate;
 
   @override
@@ -102,6 +120,14 @@ void main() {
     expect(await screenBrightness.system, targetBrightness);
   });
 
+  test('set system screen brightness clamps value into 0.0 - 1.0', () async {
+    await screenBrightness.setSystemScreenBrightness(1.5);
+    expect(await screenBrightness.system, 1.0);
+
+    await screenBrightness.setSystemScreenBrightness(-0.5);
+    expect(await screenBrightness.system, 0.0);
+  });
+
   test('get current screen brightness', () async {
     expect(await screenBrightness.current, systemBrightness);
   });
@@ -120,6 +146,42 @@ void main() {
     const targetBrightness = 0.1;
     await screenBrightness.setApplicationScreenBrightness(targetBrightness);
     expect(await screenBrightness.application, targetBrightness);
+  });
+
+  test('set application screen brightness clamps value into 0.0 - 1.0',
+      () async {
+    await screenBrightness.setApplicationScreenBrightness(1.5);
+    expect(await screenBrightness.application, 1.0);
+
+    await screenBrightness.setApplicationScreenBrightness(0.5);
+    expect(await screenBrightness.application, 0.5);
+  });
+
+  test('set application screen brightness clamps negative value', () async {
+    await screenBrightness.setApplicationScreenBrightness(-1);
+    expect(await screenBrightness.application, 0.0);
+  });
+
+  test('set system screen brightness rejects NaN', () async {
+    Object? error;
+    try {
+      await screenBrightness.setSystemScreenBrightness(double.nan);
+    } catch (e) {
+      error = e;
+    }
+
+    expect(error, isA<RangeError>());
+  });
+
+  test('set application screen brightness rejects NaN', () async {
+    Object? error;
+    try {
+      await screenBrightness.setApplicationScreenBrightness(double.nan);
+    } catch (e) {
+      error = e;
+    }
+
+    expect(error, isA<RangeError>());
   });
 
   test('reset screen brightness', () async {
@@ -261,5 +323,40 @@ void main() {
 
   test('can change system brightness', () async {
     expect(await screenBrightness.canChangeSystemBrightness, true);
+  });
+
+  test('is auto brightness', () async {
+    expect(await screenBrightness.isAutoBrightness, true);
+
+    await screenBrightness.setAutoBrightness(false);
+    expect(await screenBrightness.isAutoBrightness, false);
+
+    await screenBrightness.setAutoBrightness(true);
+    expect(await screenBrightness.isAutoBrightness, true);
+  });
+
+  test('is auto brightness returns null when unsupported', () async {
+    mockScreenBrightnessPlatform.setIsAutoBrightness(null);
+    expect(await screenBrightness.isAutoBrightness, isNull);
+  });
+
+  group('on auto brightness changed stream', () {
+    setUp(() {
+      autoBrightnessController = StreamController<bool>();
+    });
+
+    tearDown(() {
+      autoBrightnessController.close();
+    });
+
+    test('on auto brightness receive values', () async {
+      final queue = StreamQueue<bool>(screenBrightness.onAutoBrightnessChanged);
+
+      autoBrightnessController.add(true);
+      expect(await queue.next, true);
+
+      autoBrightnessController.add(false);
+      expect(await queue.next, false);
+    });
   });
 }
