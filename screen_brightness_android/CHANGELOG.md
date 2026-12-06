@@ -1,3 +1,21 @@
+## 2.1.7
+
+### Fix
+
+* AGP9 support not working when built-in Kotlin is disabled
+* bump compileOptions and jvmTarget to Java 17
+
+## 2.1.6
+
+### Fix
+
+* AGP9 support not working
+
+### Internal
+
+* migrate Kotlin DSL
+* update dependency [screen_brightness_platform_interface](../screen_brightness_platform_interface) version
+
 ## 2.1.5
 
 * Added AGP9 support

@@ -1,3 +1,47 @@
+## 2.1.12
+
+### Fix
+
+* [screen_brightness_android](../screen_brightness_android) AGP9 with built-in Kotlin disabled not working
+* [screen_brightness_android](../screen_brightness_android) bump compileOptions and jvmTarget to Java 17
+* [screen_brightness_ios](../screen_brightness_ios) preserve system brightness when there is no application brightness override
+* [screen_brightness_ios](../screen_brightness_ios) retain restoration target when resuming without an application override
+* [screen_brightness_ios](../screen_brightness_ios) track brightness restoration until animation completes
+* [screen_brightness_ios](../screen_brightness_ios) clear pending brightness restoration on non-animated writes
+
+### Internal
+
+* [screen_brightness_ios](../screen_brightness_ios) add native plugin tests for brightness restoration
+* [screen_brightness_ios](../screen_brightness_ios) bump example deployment target to iOS 15.0
+* update dependency [screen_brightness_android](../screen_brightness_android) version
+* update dependency [screen_brightness_ios](../screen_brightness_ios) version
+
+## 2.1.11
+
+### Fix
+
+* [screen_brightness_macos](../screen_brightness_macos) changed minimum version to macOS 10.15 to prevent build error
+
+## 2.1.10
+
+### Fix
+
+* [screen_brightness_android](../screen_brightness_android) AGP9 support not working
+* [screen_brightness_ios](../screen_brightness_ios) swift package manager warning
+* [screen_brightness_macos](../screen_brightness_macos) swift package manager warning
+* [screen_brightness_platform_interface](../screen_brightness_platform_interface) system and currentBrightness return int makes platform interface cast error in ohos plugin
+
+### Internal
+
+* update dependency [screen_brightness_platform_interface](../screen_brightness_platform_interface) version
+* [screen_brightness_android](../screen_brightness_android) migrate Kotlin DSL
+* [screen_brightness_android](../screen_brightness_android) update dependency [screen_brightness_platform_interface](../screen_brightness_platform_interface) version
+* [screen_brightness_ios](../screen_brightness_ios) update dependency [screen_brightness_platform_interface](../screen_brightness_platform_interface) version
+* [screen_brightness_macos](../screen_brightness_macos) update dependency [screen_brightness_platform_interface](../screen_brightness_platform_interface) version
+* [screen_brightness_ohos](../screen_brightness_ohos) update dependency [screen_brightness_platform_interface](../screen_brightness_platform_interface) version
+* [screen_brightness_windows](../screen_brightness_windows) sync plugin native file with lastest flutter plugin example
+* update dependency [screen_brightness_platform_interface](../screen_brightness_platform_interface) version
+
 ## 2.1.9
 
 * [Android] Add AGP9 support
