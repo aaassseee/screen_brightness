@@ -2,8 +2,14 @@
 
 ### Feature
 
-* add `isAutoBrightness` and `setAutoBrightness` to read and change the system automatic/adaptive brightness
-* clamp `setSystemScreenBrightness` and `setApplicationScreenBrightness` values into `0.0` - `1.0`
+* add `isAutoBrightness` and `setAutoBrightness` to read and change the system automatic/adaptive brightness across all platforms
+  * Android toggles `Settings.System.SCREEN_BRIGHTNESS_MODE` and requires the `WRITE_SETTINGS` permission
+  * iOS, macOS, Windows and OHOS report the setting as unsupported (`isAutoBrightness` returns `null` and `setAutoBrightness` throws)
+
+### Behavior change
+
+* `setSystemScreenBrightness` and `setApplicationScreenBrightness` now clamp out-of-range values into `0.0` - `1.0` instead of the previously documented `RangeError.range`
+  * negative application brightness values are still kept as the platform "remove override" sentinel
 
 ### Fix
 

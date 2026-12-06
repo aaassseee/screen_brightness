@@ -145,14 +145,14 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "2.1.5"
+    version: "2.1.7"
   screen_brightness_platform_interface:
     dependency: "direct main"
     description:
       path: "../../screen_brightness_platform_interface"
       relative: true
     source: path
-    version: "2.1.1"
+    version: "2.1.2"
   sky_engine:
     dependency: transitive
     description: flutter

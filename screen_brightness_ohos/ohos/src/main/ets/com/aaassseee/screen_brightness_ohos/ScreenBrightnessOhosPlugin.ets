@@ -157,7 +157,10 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
     let clamped = (brightness >= 0) ? Math.min(Math.max(brightness, 0), 1) : brightness;
     try {
       this.mainWindow?.setWindowBrightness(clamped);
-      this.applicationScreenBrightness = this.mainWindow?.getWindowProperties().brightness;
+      // Keep the cached value and the emitted stream event in sync by using the
+      // same (requested, clamped/sentinel) brightness. This mirrors the Android
+      // implementation instead of mixing a read-back value with the event.
+      this.applicationScreenBrightness = clamped;
       this.handleApplicationScreenBrightnessChanged(clamped);
       result.success(null);
     } catch (e) {
