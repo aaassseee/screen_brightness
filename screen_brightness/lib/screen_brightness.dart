@@ -26,7 +26,14 @@ class ScreenBrightness {
   }
 
   /// Clamps [brightness] into the 0.0 - 1.0 range supported by every platform.
+  ///
+  /// `double.nan` cannot be ordered against the supported range, so it is
+  /// rejected with [RangeError] instead of being clamped.
   static double _clampBrightness(double brightness) {
+    if (brightness.isNaN) {
+      throw RangeError.range(brightness, 0, 1, 'brightness');
+    }
+
     return brightness.clamp(0.0, 1.0).toDouble();
   }
 
@@ -53,6 +60,8 @@ class ScreenBrightness {
   /// Set system screen brightness with double value.
   ///
   /// The value is clamped into the 0.0 - 1.0 range supported by every platform.
+  /// `double.nan` is not clamped, it throws [RangeError] because it cannot be
+  /// ordered against the supported range.
   ///
   /// This method is useful for user to change system screen brightness.
   ///
@@ -155,7 +164,9 @@ class ScreenBrightness {
   /// Set application screen brightness with double value.
   ///
   /// The value is clamped into the 0.0 - 1.0 range supported by every platform,
-  /// so negative values are clamped to `0.0` as well.
+  /// so negative values are clamped to `0.0` as well. `double.nan` is not
+  /// clamped, it throws [RangeError] because it cannot be ordered against the
+  /// supported range.
   ///
   /// Call [resetApplicationScreenBrightness] instead of passing `-1` when the
   /// intent is to remove the application brightness override.

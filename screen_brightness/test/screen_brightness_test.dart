@@ -157,6 +157,28 @@ void main() {
     expect(await screenBrightness.application, 0.0);
   });
 
+  test('set system screen brightness rejects NaN', () async {
+    Object? error;
+    try {
+      await screenBrightness.setSystemScreenBrightness(double.nan);
+    } catch (e) {
+      error = e;
+    }
+
+    expect(error, isA<RangeError>());
+  });
+
+  test('set application screen brightness rejects NaN', () async {
+    Object? error;
+    try {
+      await screenBrightness.setApplicationScreenBrightness(double.nan);
+    } catch (e) {
+      error = e;
+    }
+
+    expect(error, isA<RangeError>());
+  });
+
   test('reset screen brightness', () async {
     await screenBrightness.resetScreenBrightness();
     expect(await screenBrightness.current, systemBrightness);

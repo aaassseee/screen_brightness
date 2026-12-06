@@ -11,6 +11,7 @@
 
 * `ScreenBrightness.setSystemScreenBrightness` and `ScreenBrightness.setApplicationScreenBrightness` now clamp out-of-range values into `0.0` - `1.0` instead of throwing the previously documented `RangeError.range`
   * negative values are clamped to `0.0` on every platform, call `resetApplicationScreenBrightness` to remove the application brightness override instead of passing `-1`
+  * `double.nan` is not clamped, it still throws `RangeError.range` because it cannot be ordered against the supported range
   * `ScreenBrightnessPlatform.setSystemScreenBrightness` and `ScreenBrightnessPlatform.setApplicationScreenBrightness` keep throwing `RangeError.range`, the clamping is applied by the `ScreenBrightness` facade before delegating to the platform
 
 ### Fix

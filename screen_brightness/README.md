@@ -48,6 +48,11 @@ Future<double> get systemBrightness async {
   }
 }
 ```
+
+`brightness` is clamped into `0.0` - `1.0` before it is applied, so out of range
+values are accepted instead of being rejected. `double.nan` is the exception, it
+throws a `RangeError`.
+
 #### Application brightness
 ```dart
 Future<double> get applicationBrightness async {
@@ -71,6 +76,11 @@ Future<void> setApplicationBrightness(double brightness) async {
   }
 }
 ```
+
+`brightness` is clamped into `0.0` - `1.0` before it is applied, so negative
+values are clamped to `0.0` as well. Use `resetApplicationScreenBrightness` to
+remove the override instead of passing `-1`. `double.nan` throws a `RangeError`.
+
 #### Reset application brightness
 ```dart
   Future<void> resetApplicationBrightness() async {
