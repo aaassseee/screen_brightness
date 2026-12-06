@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
 
 void main() {
@@ -414,8 +415,13 @@ class _SettingPageState extends State<SettingPage> {
                 : Switch(
                     value: isAutoBrightness!,
                     onChanged: (value) async {
-                      await ScreenBrightnessPlatform.instance
-                          .setAutoBrightness(value);
+                      try {
+                        await ScreenBrightnessPlatform.instance
+                            .setAutoBrightness(value);
+                      } on PlatformException {
+                        // On Android the WRITE_SETTINGS page was opened, retry
+                        // after the user grants the permission.
+                      }
                       await getIsAutoBrightnessSetting();
                     },
                   ),

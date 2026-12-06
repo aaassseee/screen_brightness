@@ -40,6 +40,8 @@ void main() {
 
     setUp(() {
       systemBrightness = 0.5;
+      applicationBrightness = null;
+      isAutoBrightness = true;
       methodChannelScreenBrightness = MethodChannelScreenBrightness();
 
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -299,6 +301,32 @@ void main() {
 
       await methodChannelScreenBrightness.setAutoBrightness(true);
       expect(await methodChannelScreenBrightness.isAutoBrightness, true);
+    });
+
+    test('is auto brightness with null', () async {
+      isAutoBrightness = null;
+      expect(await methodChannelScreenBrightness.isAutoBrightness, isNull);
+    });
+
+    test('set application screen brightness rejects negative value', () async {
+      Object? error;
+      try {
+        await methodChannelScreenBrightness.setApplicationScreenBrightness(-1);
+      } catch (e) {
+        error = e;
+      }
+
+      // The range guard lives here, so negative values never reach the native
+      // side. Use resetApplicationScreenBrightness to remove the override.
+      expect(error, isA<RangeError>());
+    });
+
+    test('set application screen brightness accepts boundaries', () async {
+      await methodChannelScreenBrightness.setApplicationScreenBrightness(0.0);
+      expect(await methodChannelScreenBrightness.application, 0.0);
+
+      await methodChannelScreenBrightness.setApplicationScreenBrightness(1.0);
+      expect(await methodChannelScreenBrightness.application, 1.0);
     });
 
     test('can change system brightness', () async {

@@ -6,10 +6,10 @@
 
 ### Fix
 
-* clamp the incoming brightness into `0.0` - `1.0` before applying it
+* clamp the incoming non negative brightness into `0.0` - `1.0` before applying it
 * `isAutoBrightness` returns null when the system setting is not available instead of failing the call
 * fallback to a safe default system brightness when the system setting cannot be read on attach
-* handle a null activity instead of crashing in `setWindowsAttributesBrightness`
+* handle a null activity by returning `false` from `setWindowsAttributesBrightness` instead of relying on the exception handler
 
 ## 2.1.7
 

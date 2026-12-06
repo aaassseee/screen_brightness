@@ -137,7 +137,7 @@ namespace screen_brightness
 
 		if (method_call.method_name() == "setAutoBrightness")
 		{
-			HandleSetAutoBrightnessMethodCall(method_call, std::move(result));
+			HandleSetAutoBrightnessMethodCall(std::move(result));
 			return;
 		}
 
@@ -345,7 +345,7 @@ namespace screen_brightness
 		result->Success(nullptr);
 	}
 
-	void ScreenBrightnessWindowsPlugin::HandleSetAutoBrightnessMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call, const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
+	void ScreenBrightnessWindowsPlugin::HandleSetAutoBrightnessMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
 		// Report the unsupported operation instead of pretending it was applied,
 		// so callers can react to it.

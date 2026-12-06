@@ -30,14 +30,6 @@ class ScreenBrightness {
     return brightness.clamp(0.0, 1.0).toDouble();
   }
 
-  /// Clamps [brightness] of an application brightness override.
-  ///
-  /// Negative values are kept as is because some platforms use them as the
-  /// "remove the override" sentinel, e.g. `-1` on Android and OHOS.
-  static double _clampApplicationBrightness(double brightness) {
-    return brightness < 0 ? brightness : _clampBrightness(brightness);
-  }
-
   /// Returns system screen brightness.
   ///
   /// The value should be within 0.0 - 1.0. Otherwise, [RangeError.range] will
@@ -162,9 +154,11 @@ class ScreenBrightness {
 
   /// Set application screen brightness with double value.
   ///
-  /// The value is clamped into the 0.0 - 1.0 range supported by every platform.
-  /// Negative values are kept as is because they are platform sentinels, e.g.
-  /// `-1` removes the application brightness override on Android and OHOS.
+  /// The value is clamped into the 0.0 - 1.0 range supported by every platform,
+  /// so negative values are clamped to `0.0` as well.
+  ///
+  /// Call [resetApplicationScreenBrightness] instead of passing `-1` when the
+  /// intent is to remove the application brightness override.
   ///
   /// This method is useful for user to change application screen brightness.
   ///
@@ -180,8 +174,7 @@ class ScreenBrightness {
   /// (Android only) Code: -10, Message: Unexpected error on activity binding
   /// Unexpected error when getting activity, activity may be null
   Future<void> setApplicationScreenBrightness(double brightness) =>
-      _platform.setApplicationScreenBrightness(
-          _clampApplicationBrightness(brightness));
+      _platform.setApplicationScreenBrightness(_clampBrightness(brightness));
 
   /// Reset application screen brightness with (Android) -1 or (iOS)system
   /// brightness value.
@@ -301,7 +294,10 @@ class ScreenBrightness {
   ///
   /// Code: -1, Message: Unable to change auto brightness mode
   ///
-  /// (Android only) the same error is thrown when the `WRITE_SETTINGS`
+  /// Code: -2, Message: Unexpected error on null isAutoBrightness
+  /// Cannot read parameter from method channel map
+  ///
+  /// (Android only) the same `-1` error is thrown when the `WRITE_SETTINGS`
   /// permission has not been granted yet. The system settings page is opened so
   /// the user can grant the permission and retry.
   Future<void> setAutoBrightness(bool isAutoBrightness) =>

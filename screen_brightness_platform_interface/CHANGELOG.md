@@ -4,6 +4,13 @@
 
 * add `isAutoBrightness` and `setAutoBrightness` to the platform interface and the method channel implementation
 
+### Note
+
+* `setSystemScreenBrightness` and `setApplicationScreenBrightness` keep throwing
+  `RangeError.range` for out-of-range values. Clamping out-of-range values is the
+  responsibility of the `ScreenBrightness` facade in `screen_brightness`, which
+  clamps before delegating here.
+
 ## 2.1.2
 
 ### Fix

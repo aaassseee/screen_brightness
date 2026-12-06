@@ -1,6 +1,7 @@
 // Retain compatibility with Flutter SDKs before Material moved to material_ui.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
 void main() {
@@ -414,7 +415,12 @@ class _SettingPageState extends State<SettingPage> {
                 : Switch(
                     value: isAutoBrightness!,
                     onChanged: (value) async {
-                      await ScreenBrightness.instance.setAutoBrightness(value);
+                      try {
+                        await ScreenBrightness.instance.setAutoBrightness(value);
+                      } on PlatformException {
+                        // On Android the WRITE_SETTINGS page was opened, retry
+                        // after the user grants the permission.
+                      }
                       await getIsAutoBrightnessSetting();
                     },
                   ),

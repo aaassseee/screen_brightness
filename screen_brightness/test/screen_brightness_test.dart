@@ -152,9 +152,9 @@ void main() {
     expect(await screenBrightness.application, 0.5);
   });
 
-  test('set application screen brightness keeps negative sentinel', () async {
+  test('set application screen brightness clamps negative value', () async {
     await screenBrightness.setApplicationScreenBrightness(-1);
-    expect(await screenBrightness.application, -1.0);
+    expect(await screenBrightness.application, 0.0);
   });
 
   test('reset screen brightness', () async {

@@ -217,7 +217,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         result(nil)
     }
 
-    private func handleSetAutoBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
+    private func handleSetAutoBrightnessMethodCall(call _: FlutterMethodCall, result: FlutterResult) {
         // Report the unsupported operation instead of pretending it was applied,
         // so callers can react to it.
         result(FlutterError.init(code: "-1", message: "Unable to change auto brightness mode", details: nil))

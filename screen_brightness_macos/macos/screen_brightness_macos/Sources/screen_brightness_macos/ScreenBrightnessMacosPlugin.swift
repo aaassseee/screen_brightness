@@ -198,13 +198,15 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     }
 
     private func handleIsAutoBrightnessMethodCall(result: FlutterResult) {
-        // macOS does not expose automatic brightness toggle via public API in this plugin; return nil to indicate unknown support
+        // macOS does not expose an automatic brightness toggle through a public API
+        // in this plugin, so return nil to indicate the setting is unknown.
         result(nil)
     }
 
-    private func handleSetAutoBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
-        // macOS does not expose automatic brightness toggle via public API in this plugin;
-        // report the unsupported operation instead of pretending it was applied.
+    private func handleSetAutoBrightnessMethodCall(call _: FlutterMethodCall, result: FlutterResult) {
+        // macOS does not expose an automatic brightness toggle through a public API
+        // in this plugin, report the unsupported operation instead of pretending it
+        // was applied.
         result(FlutterError.init(code: "-1", message: "Unable to change auto brightness mode", details: nil))
     }
 

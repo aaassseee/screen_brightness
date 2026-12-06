@@ -232,8 +232,10 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             return
         }
 
-        // Negative values are platform sentinels, e.g. -1 removes the window
-        // override, so only non negative values are clamped.
+        // Defensive: a negative value is the platform "remove the override"
+        // sentinel (WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE is -1),
+        // so only non negative values are clamped. The Dart facade already
+        // clamps, this only matters when the method channel is used directly.
         val useBrightness = if (brightness >= 0f) clampBrightness(brightness) else brightness
         val isSet = setWindowsAttributesBrightness(useBrightness)
         if (!isSet) {
@@ -304,17 +306,19 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     }
 
     private fun handleSetAutoBrightnessMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        val isAuto: Boolean? = call.argument("isAutoBrightness") as? Boolean
         val ctx = context
-        if (isAuto == null) {
-            result.error("-2", "Unexpected error on null isAutoBrightness", null)
-            return
-        }
         if (ctx == null) {
             result.error("-10", "Unexpected error on activity binding", null)
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !canWriteSystemSetting(ctx)) {
+
+        val isAuto: Boolean? = call.argument("isAutoBrightness") as? Boolean
+        if (isAuto == null) {
+            result.error("-2", "Unexpected error on null isAutoBrightness", null)
+            return
+        }
+
+        if (!canWriteSystemSetting(ctx)) {
             // Request permission via system settings
             // Caller should retry after user grants permission
             Intent(

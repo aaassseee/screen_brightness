@@ -175,7 +175,12 @@ Widget build(BuildContext context) {
   return Switch(
     value: isAutoBrightness!,
     onChanged: (value) async {
-      await ScreenBrightness.instance.setAutoBrightness(value);
+      try {
+        await ScreenBrightness.instance.setAutoBrightness(value);
+      } on PlatformException {
+        // On Android the `WRITE_SETTINGS` settings page was just opened,
+        // call `getIsAutoBrightnessSetting` again after the user grants it.
+      }
       await getIsAutoBrightnessSetting();
     },
   );
@@ -191,6 +196,10 @@ setting is not available.
 setting, so check `isAutoBrightness` before calling it. On Android the same error
 is thrown when the `WRITE_SETTINGS` permission has not been granted yet, the
 system settings page is opened so the user can grant the permission and retry.
+
+It also throws a `PlatformException` with code `-2` and message
+`Unexpected error on null isAutoBrightness` when the `isAutoBrightness` argument
+is missing.
 
 #### Can change system brightness
 ```dart
