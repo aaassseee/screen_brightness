@@ -3,6 +3,7 @@
 ### Feature
 
 * add `isAutoBrightness` and `setAutoBrightness` (toggles `Settings.System.SCREEN_BRIGHTNESS_MODE`)
+* add `onAutoBrightnessChanged` stream and observe `Settings.System.SCREEN_BRIGHTNESS_MODE` so toggles made outside of the plugin are emitted
 
 ### Fix
 

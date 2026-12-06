@@ -26,6 +26,8 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
   private systemScreenBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler | null = null;
   private applicationScreenBrightnessChangedEventChannel?: EventChannel;
   private applicationScreenBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler | null = null;
+  private autoBrightnessChangedEventChannel?: EventChannel;
+  private autoBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler | null = null;
   private isAutoReset: boolean = true;
   private isAnimate: boolean = true;
 
@@ -68,7 +70,7 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
         this.handleIsAutoBrightnessMethodCall(result);
         break;
       case "setAutoBrightness":
-        this.handleSetAutoBrightnessMethodCall(result);
+        this.handleSetAutoBrightnessMethodCall(call, result);
         break;
       case "canChangeSystemBrightness":
         this.handleCanChangeSystemBrightness(result);
@@ -92,6 +94,9 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
     this.systemScreenBrightnessChangedEventChannel = new EventChannel(binding.getBinaryMessenger(),
       "github.com/aaassseee/screen_brightness/system_brightness_changed");
 
+    this.autoBrightnessChangedEventChannel = new EventChannel(binding.getBinaryMessenger(),
+      "github.com/aaassseee/screen_brightness/auto_brightness_changed");
+
     try {
       this.systemScreenBrightness = this.getSystemScreenBrightness();
     } catch (e) {
@@ -103,10 +108,18 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
 
     this.applicationScreenBrightnessChangedStreamHandler = new ScreenBrightnessChangedStreamHandler(null);
     this.applicationScreenBrightnessChangedEventChannel.setStreamHandler(this.applicationScreenBrightnessChangedStreamHandler);
+
+    // OHOS cannot report the setting, the channel is registered anyway so the
+    // Dart side can listen to it without a MissingPluginException.
+    this.autoBrightnessChangedStreamHandler = new ScreenBrightnessChangedStreamHandler(null);
+    this.autoBrightnessChangedEventChannel?.setStreamHandler(this.autoBrightnessChangedStreamHandler);
   }
 
   onDetachedFromEngine(binding: FlutterPluginBinding): void {
     this.methodChannel?.setMethodCallHandler(null);
+    this.systemScreenBrightnessChangedStreamHandler = null;
+    this.applicationScreenBrightnessChangedStreamHandler = null;
+    this.autoBrightnessChangedStreamHandler = null;
   }
 
   private getWindow(): void {
@@ -231,7 +244,13 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
     result.success(null);
   }
 
-  private handleSetAutoBrightnessMethodCall(result: MethodResult): void {
+  private handleSetAutoBrightnessMethodCall(call: MethodCall, result: MethodResult): void {
+    let isAutoBrightness: boolean = call.argument("isAutoBrightness");
+    if (isAutoBrightness == null) {
+      result.error("-2", "Unexpected error on null isAutoBrightness", null);
+      return;
+    }
+
     // OHOS does not expose an API for automatic/adaptive brightness in this plugin.
     // Report the unsupported operation instead of pretending it was applied.
     result.error("-1", "Unable to change auto brightness mode", null);

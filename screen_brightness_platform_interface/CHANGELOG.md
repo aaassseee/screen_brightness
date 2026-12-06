@@ -3,6 +3,7 @@
 ### Feature
 
 * add `isAutoBrightness` and `setAutoBrightness` to the platform interface and the method channel implementation
+* add `onAutoBrightnessChanged` stream to the platform interface and the method channel implementation
 
 ### Note
 

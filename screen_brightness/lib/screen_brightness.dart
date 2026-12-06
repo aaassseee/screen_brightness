@@ -314,6 +314,14 @@ class ScreenBrightness {
   Future<void> setAutoBrightness(bool isAutoBrightness) =>
       _platform.setAutoBrightness(isAutoBrightness);
 
+  /// Returns stream with system automatic/adaptive brightness changes
+  /// including [ScreenBrightness.setAutoBrightness] and the system settings.
+  ///
+  /// The stream emits on platforms that support the setting and never emits on
+  /// the platforms that don't, so it is safe to listen to on every platform.
+  Stream<bool> get onAutoBrightnessChanged =>
+      _platform.onAutoBrightnessChanged;
+
   /// Returns boolean to identify will animate when application screen brightness
   /// changed.
   ///

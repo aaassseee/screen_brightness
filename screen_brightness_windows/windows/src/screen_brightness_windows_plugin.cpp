@@ -49,6 +49,21 @@ namespace screen_brightness
 		};
 		application_screen_brightness_changed_event_channel->SetStreamHandler(std::move(application_screen_brightness_changed_stream_handler_unique_pointer));
 
+		const auto auto_brightness_changed_event_channel =
+			std::make_unique<flutter::EventChannel<flutter::EncodableValue>>(
+				registrar->messenger(), "github.com/aaassseee/screen_brightness/auto_brightness_changed",
+				&flutter::StandardMethodCodec::GetInstance());
+
+		// Windows cannot report the setting, the channel is registered anyway so the
+		// Dart side can listen to it without a MissingPluginException.
+		plugin->auto_brightness_changed_stream_handler_ = new ScreenBrightnessChangedStreamHandler();
+		std::unique_ptr<flutter::StreamHandler<flutter::EncodableValue>>
+			auto_brightness_changed_stream_handler_unique_pointer
+		{
+			static_cast<flutter::StreamHandler<flutter::EncodableValue>*>(plugin->auto_brightness_changed_stream_handler_)
+		};
+		auto_brightness_changed_event_channel->SetStreamHandler(std::move(auto_brightness_changed_stream_handler_unique_pointer));
+
 		registrar->AddPlugin(std::move(plugin));
 	}
 
@@ -137,7 +152,7 @@ namespace screen_brightness
 
 		if (method_call.method_name() == "setAutoBrightness")
 		{
-			HandleSetAutoBrightnessMethodCall(std::move(result));
+			HandleSetAutoBrightnessMethodCall(method_call, std::move(result));
 			return;
 		}
 
@@ -345,8 +360,16 @@ namespace screen_brightness
 		result->Success(nullptr);
 	}
 
-	void ScreenBrightnessWindowsPlugin::HandleSetAutoBrightnessMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
+	void ScreenBrightnessWindowsPlugin::HandleSetAutoBrightnessMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call, const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
+		const flutter::EncodableMap& args = std::get<flutter::EncodableMap>(*call.arguments());
+		const auto is_auto_brightness = args.find(flutter::EncodableValue("isAutoBrightness"));
+		if (is_auto_brightness == args.end() || !std::holds_alternative<bool>(is_auto_brightness->second))
+		{
+			result->Error("-2", "Unexpected error on null isAutoBrightness");
+			return;
+		}
+
 		// Report the unsupported operation instead of pretending it was applied,
 		// so callers can react to it.
 		result->Error("-1", "Unable to change auto brightness mode");

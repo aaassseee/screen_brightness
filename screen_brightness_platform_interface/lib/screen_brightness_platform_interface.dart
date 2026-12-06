@@ -156,6 +156,16 @@ abstract class ScreenBrightnessPlatform extends PlatformInterface {
     throw UnimplementedError('setAutoBrightness has not been implemented.');
   }
 
+  /// Returns stream with system automatic/adaptive brightness changes
+  /// including [setAutoBrightness] and the system settings.
+  ///
+  /// The stream emits on platforms that support the setting and never emits on
+  /// the platforms that don't.
+  Stream<bool> get onAutoBrightnessChanged {
+    throw UnimplementedError(
+        'onAutoBrightnessChanged has not been implemented.');
+  }
+
   /// Returns boolean to identify will animate when application screen brightness
   /// change.
   ///

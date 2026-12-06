@@ -37,6 +37,8 @@ void main() {
         MethodChannel(pluginEventChannelApplicationBrightnessChangedName);
     const pluginEventChannelSystemBrightnessChanged =
         MethodChannel(pluginEventChannelSystemBrightnessChangedName);
+    const pluginEventChannelAutoBrightnessChanged =
+        MethodChannel(pluginEventChannelAutoBrightnessChangedName);
 
     setUp(() {
       systemBrightness = 0.5;
@@ -140,6 +142,29 @@ void main() {
 
         return null;
       });
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pluginEventChannelAutoBrightnessChanged,
+              (call) async {
+        switch (call.method) {
+          case 'listen':
+            await TestDefaultBinaryMessengerBinding
+                .instance.defaultBinaryMessenger
+                .handlePlatformMessage(
+              pluginEventChannelAutoBrightnessChanged.name,
+              pluginEventChannelAutoBrightnessChanged.codec
+                  .encodeSuccessEnvelope(true),
+              (_) {},
+            );
+            break;
+
+          case 'cancel':
+          default:
+            return null;
+        }
+
+        return null;
+      });
     });
 
     tearDown(() {
@@ -151,6 +176,8 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
               pluginEventChannelSystemBrightnessChanged, null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pluginEventChannelAutoBrightnessChanged, null);
     });
 
     test('get platform instance', () {
@@ -308,6 +335,12 @@ void main() {
       expect(await methodChannelScreenBrightness.isAutoBrightness, isNull);
     });
 
+    test('on auto brightness changed', () async {
+      final result =
+          await methodChannelScreenBrightness.onAutoBrightnessChanged.first;
+      expect(result, true);
+    });
+
     test('set application screen brightness rejects negative value', () async {
       Object? error;
       try {
@@ -402,6 +435,10 @@ void main() {
 
     test('unimplemented set auto brightness', () {
       expect(() => platform.setAutoBrightness(true), throwsUnimplementedError);
+    });
+
+    test('unimplemented on auto brightness changed stream', () {
+      expect(() => platform.onAutoBrightnessChanged, throwsUnimplementedError);
     });
 
     test('unimplemented can change system brightness', () {

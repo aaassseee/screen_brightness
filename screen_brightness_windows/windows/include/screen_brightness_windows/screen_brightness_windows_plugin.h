@@ -39,6 +39,8 @@ namespace screen_brightness
 
 		ScreenBrightnessChangedStreamHandler* application_screen_brightness_changed_stream_handler_ = nullptr;
 
+		ScreenBrightnessChangedStreamHandler* auto_brightness_changed_stream_handler_ = nullptr;
+
 		long minimum_screen_brightness_ = -1;
 
 		long maximum_screen_brightness_ = -1;
@@ -82,7 +84,8 @@ namespace screen_brightness
 
 		void HandleIsAutoBrightnessMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
-		void HandleSetAutoBrightnessMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+		void HandleSetAutoBrightnessMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call,
+			std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
 		void HandleIsAnimateMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 

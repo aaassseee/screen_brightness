@@ -11,6 +11,9 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     var applicationScreenBrightnessChangedEventChannel: FlutterEventChannel?
     let applicationScreenBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler()
     
+    var autoBrightnessChangedEventChannel: FlutterEventChannel?
+    let autoBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler()
+    
     var systemScreenBrightness: CGFloat?
     var applicationScreenBrightness: CGFloat?
     private var pendingSystemScreenBrightnessRestoration: (target: CGFloat, id: UUID)?
@@ -44,6 +47,11 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
 
         instance.applicationScreenBrightnessChangedEventChannel = FlutterEventChannel(name: "github.com/aaassseee/screen_brightness/application_brightness_changed", binaryMessenger: registrar.messenger())
         instance.applicationScreenBrightnessChangedEventChannel!.setStreamHandler(instance.applicationScreenBrightnessChangedStreamHandler)
+
+        // iOS cannot report the setting, the channel is registered anyway so the
+        // Dart side can listen to it without a MissingPluginException.
+        instance.autoBrightnessChangedEventChannel = FlutterEventChannel(name: "github.com/aaassseee/screen_brightness/auto_brightness_changed", binaryMessenger: registrar.messenger())
+        instance.autoBrightnessChangedEventChannel!.setStreamHandler(instance.autoBrightnessChangedStreamHandler)
         
         registrar.addApplicationDelegate(instance)
         registrar.addSceneDelegate(instance)
@@ -217,7 +225,13 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         result(nil)
     }
 
-    private func handleSetAutoBrightnessMethodCall(call _: FlutterMethodCall, result: FlutterResult) {
+    private func handleSetAutoBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
+        guard let parameters = call.arguments as? Dictionary<String, Any>,
+              parameters["isAutoBrightness"] as? Bool != nil else {
+            result(FlutterError.init(code: "-2", message: "Unexpected error on null isAutoBrightness", details: nil))
+            return
+        }
+
         // Report the unsupported operation instead of pretending it was applied,
         // so callers can react to it.
         result(FlutterError.init(code: "-1", message: "Unable to change auto brightness mode", details: nil))
@@ -299,6 +313,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         methodChannel?.setMethodCallHandler(nil)
         applicationScreenBrightnessChangedEventChannel?.setStreamHandler(nil)
         systemScreenBrightnessChangedEventChannel?.setStreamHandler(nil)
+        autoBrightnessChangedEventChannel?.setStreamHandler(nil)
     }
 
     public func setScreenBrightness(targetBrightness: CGFloat, animated: Bool, duration: TimeInterval = 1.0) {

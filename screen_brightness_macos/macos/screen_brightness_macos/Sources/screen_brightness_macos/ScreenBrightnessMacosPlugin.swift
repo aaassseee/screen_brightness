@@ -14,6 +14,9 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     var applicationScreenBrightnessChangedEventChannel: FlutterEventChannel?
     let applicationScreenBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler()
     
+    var autoBrightnessChangedEventChannel: FlutterEventChannel?
+    let autoBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler()
+    
     var systemScreenBrightness: Float?
     var applicationScreenBrightness: Float?
     
@@ -32,6 +35,11 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
 
         instance.applicationScreenBrightnessChangedEventChannel = FlutterEventChannel(name: "github.com/aaassseee/screen_brightness/application_brightness_changed", binaryMessenger: registrar.messenger)
         instance.applicationScreenBrightnessChangedEventChannel!.setStreamHandler(instance.applicationScreenBrightnessChangedStreamHandler)
+
+        // macOS cannot report the setting, the channel is registered anyway so the
+        // Dart side can listen to it without a MissingPluginException.
+        instance.autoBrightnessChangedEventChannel = FlutterEventChannel(name: "github.com/aaassseee/screen_brightness/auto_brightness_changed", binaryMessenger: registrar.messenger)
+        instance.autoBrightnessChangedEventChannel!.setStreamHandler(instance.autoBrightnessChangedStreamHandler)
     }
     
     override init() {
@@ -203,7 +211,13 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         result(nil)
     }
 
-    private func handleSetAutoBrightnessMethodCall(call _: FlutterMethodCall, result: FlutterResult) {
+    private func handleSetAutoBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
+        guard let parameters = call.arguments as? Dictionary<String, Any>,
+              parameters["isAutoBrightness"] as? Bool != nil else {
+            result(FlutterError.init(code: "-2", message: "Unexpected error on null isAutoBrightness", details: nil))
+            return
+        }
+
         // macOS does not expose an automatic brightness toggle through a public API
         // in this plugin, report the unsupported operation instead of pretending it
         // was applied.

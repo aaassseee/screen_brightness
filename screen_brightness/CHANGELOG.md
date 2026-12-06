@@ -6,6 +6,7 @@
   * Android toggles `Settings.System.SCREEN_BRIGHTNESS_MODE` and requires the `WRITE_SETTINGS` permission
   * iOS, macOS, Windows and OHOS report the setting as unsupported (`isAutoBrightness` returns `null` and `setAutoBrightness` throws)
   * `setAutoBrightness` reports `-2` when the `isAutoBrightness` argument is missing
+* add `onAutoBrightnessChanged` stream, it emits on Android and never emits on the platforms that cannot report the setting
 
 ### Behavior change
 

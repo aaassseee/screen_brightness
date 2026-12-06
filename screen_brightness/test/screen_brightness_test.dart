@@ -14,6 +14,8 @@ late StreamController<double> screenBrightnessController;
 
 late StreamController<double> systemScreenBrightnessController;
 
+late StreamController<bool> autoBrightnessController;
+
 class MockScreenBrightnessPlatform
     with MockPlatformInterfaceMixin
     implements ScreenBrightnessPlatform {
@@ -77,6 +79,9 @@ class MockScreenBrightnessPlatform
   Future<void> setAutoBrightness(bool isAutoBrightness) async {
     _isAutoBrightness = isAutoBrightness;
   }
+
+  @override
+  Stream<bool> get onAutoBrightnessChanged => autoBrightnessController.stream;
 
   void setIsAutoBrightness(bool? isAutoBrightness) {
     _isAutoBrightness = isAutoBrightness;
@@ -333,5 +338,25 @@ void main() {
   test('is auto brightness returns null when unsupported', () async {
     mockScreenBrightnessPlatform.setIsAutoBrightness(null);
     expect(await screenBrightness.isAutoBrightness, isNull);
+  });
+
+  group('on auto brightness changed stream', () {
+    setUp(() {
+      autoBrightnessController = StreamController<bool>();
+    });
+
+    tearDown(() {
+      autoBrightnessController.close();
+    });
+
+    test('on auto brightness receive values', () async {
+      final queue = StreamQueue<bool>(screenBrightness.onAutoBrightnessChanged);
+
+      autoBrightnessController.add(true);
+      expect(await queue.next, true);
+
+      autoBrightnessController.add(false);
+      expect(await queue.next, false);
+    });
   });
 }

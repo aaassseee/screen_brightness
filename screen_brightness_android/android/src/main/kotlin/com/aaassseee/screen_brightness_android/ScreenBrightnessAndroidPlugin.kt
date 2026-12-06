@@ -46,6 +46,10 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
 
     private var applicationScreenBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler? = null
 
+    private lateinit var autoBrightnessChangedEventChannel: EventChannel
+
+    private var autoBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler? = null
+
     private val contextObserver: ContentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             super.onChange(selfChange)
@@ -60,6 +64,20 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
                     e.printStackTrace()
                 }
             }
+        }
+    }
+
+    /**
+     * Keeps [autoBrightnessChangedEventChannel] in sync when the automatic
+     * brightness mode is changed outside of this plugin, e.g. from the quick
+     * settings tile or the system settings.
+     */
+    private val autoBrightnessObserver: ContentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            super.onChange(selfChange)
+            val ctx = context ?: return
+            val isAutoBrightness = getAutoBrightness(ctx) ?: return
+            autoBrightnessChangedStreamHandler?.addAutoBrightnessToEventSink(isAutoBrightness)
         }
     }
 
@@ -107,6 +125,11 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             "github.com/aaassseee/screen_brightness/application_brightness_changed"
         )
 
+        autoBrightnessChangedEventChannel = EventChannel(
+            flutterPluginBinding.binaryMessenger,
+            "github.com/aaassseee/screen_brightness/auto_brightness_changed"
+        )
+
         maximumScreenBrightness = getScreenMaximumBrightness(flutterPluginBinding.applicationContext)
         try {
             systemScreenBrightness = getSystemScreenBrightness(flutterPluginBinding.applicationContext)
@@ -122,12 +145,21 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             false,
             contextObserver,
         )
+        // Auto brightness is toggled from the system settings or the quick
+        // settings tile, so the setting has to be observed on its own.
+        flutterPluginBinding.applicationContext.contentResolver.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
+            false,
+            autoBrightnessObserver,
+        )
         systemScreenBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler(null)
         systemScreenBrightnessChangedEventChannel.setStreamHandler(systemScreenBrightnessChangedStreamHandler)
 
         applicationScreenBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler(null)
         applicationScreenBrightnessChangedEventChannel.setStreamHandler(applicationScreenBrightnessChangedStreamHandler)
 
+        autoBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler(null)
+        autoBrightnessChangedEventChannel.setStreamHandler(autoBrightnessChangedStreamHandler)
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -295,13 +327,18 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             result.error("-10", "Unexpected error on activity binding", null)
             return
         }
-        try {
-            val mode = Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE)
-            result.success(mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
+        // null means the setting is not available on this device, report it as
+        // unknown instead of failing the whole call.
+        result.success(getAutoBrightness(ctx))
+    }
+
+    private fun getAutoBrightness(context: Context): Boolean? {
+        return try {
+            Settings.System.getInt(
+                context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE
+            ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
         } catch (_: Settings.SettingNotFoundException) {
-            // The setting is not available on this device, report it as unknown
-            // instead of failing the whole call.
-            result.success(null)
+            null
         }
     }
 
@@ -336,6 +373,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             result.error("-1", "Unable to change auto brightness mode", null)
             return
         }
+        autoBrightnessChangedStreamHandler?.addAutoBrightnessToEventSink(isAuto)
         result.success(null)
     }
 
@@ -378,11 +416,14 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context?.contentResolver?.unregisterContentObserver(contextObserver)
+        context?.contentResolver?.unregisterContentObserver(autoBrightnessObserver)
         methodChannel.setMethodCallHandler(null)
         systemScreenBrightnessChangedEventChannel.setStreamHandler(null)
         systemScreenBrightnessChangedStreamHandler = null
         applicationScreenBrightnessChangedEventChannel.setStreamHandler(null)
         applicationScreenBrightnessChangedStreamHandler = null
+        autoBrightnessChangedEventChannel.setStreamHandler(null)
+        autoBrightnessChangedStreamHandler = null
     }
 
     private fun getSystemScreenBrightness(context: Context): Float {

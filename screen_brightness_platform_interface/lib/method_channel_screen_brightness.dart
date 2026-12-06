@@ -16,6 +16,10 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// channel for preventing creating new stream.
   Stream<double>? _onSystemScreenBrightnessChanged;
 
+  /// Private auto brightness changed stream which is listened to event channel
+  /// for preventing creating new stream.
+  Stream<bool>? _onAutoBrightnessChanged;
+
   /// Returns system screen brightness.
   ///
   /// The value should be within 0.0 - 1.0. Otherwise, [RangeError.range] will
@@ -269,6 +273,19 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   Future<void> setAutoBrightness(bool isAutoBrightness) async {
     await pluginMethodChannel.invokeMethod(
         methodNameSetAutoBrightness, {"isAutoBrightness": isAutoBrightness});
+  }
+
+  /// Returns stream with system automatic/adaptive brightness changes
+  /// including [setAutoBrightness] and the system settings.
+  ///
+  /// The stream emits on platforms that support the setting and never emits on
+  /// the platforms that don't.
+  @override
+  Stream<bool> get onAutoBrightnessChanged {
+    _onAutoBrightnessChanged ??= pluginEventChannelAutoBrightnessChanged
+        .receiveBroadcastStream()
+        .cast<bool>();
+    return _onAutoBrightnessChanged!;
   }
 
   /// Returns boolean to identify will animate when application screen brightness

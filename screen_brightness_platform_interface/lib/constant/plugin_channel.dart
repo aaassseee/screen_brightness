@@ -12,3 +12,8 @@ const pluginEventChannelSystemBrightnessChangedName =
     'github.com/aaassseee/screen_brightness/system_brightness_changed';
 const pluginEventChannelSystemBrightnessChanged =
     EventChannel(pluginEventChannelSystemBrightnessChangedName);
+
+const pluginEventChannelAutoBrightnessChangedName =
+    'github.com/aaassseee/screen_brightness/auto_brightness_changed';
+const pluginEventChannelAutoBrightnessChanged =
+    EventChannel(pluginEventChannelAutoBrightnessChangedName);
