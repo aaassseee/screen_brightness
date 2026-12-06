@@ -160,6 +160,13 @@ packages:
       relative: true
     source: path
     version: "2.1.5"
+  screen_brightness_linux:
+    dependency: "direct overridden"
+    description:
+      path: "../../screen_brightness_linux"
+      relative: true
+    source: path
+    version: "0.1.0"
   screen_brightness_macos:
     dependency: "direct overridden"
     description:

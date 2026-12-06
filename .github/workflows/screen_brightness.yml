@@ -63,3 +63,52 @@ jobs:
           flags: unittests
           name: screen_brightness_merge_lcov
           fail_ci_if_error: false
+
+  linux:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v3
+
+      - name: Install Linux desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config build-essential \
+            libgtk-3-dev liblzma-dev libx11-dev libxrandr-dev
+
+      - name: Build and run the brightness backend unit tests
+        run: bash screen_brightness_linux/tools/run_backend_tests.sh
+
+      - name: Install Flutter action
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable' # or: 'beta' or 'master'
+
+      - name: Install screen_brightness_linux dependencies
+        working-directory: ./screen_brightness_linux
+        run: flutter pub get
+
+      - name: Analyze screen_brightness_linux project source
+        working-directory: ./screen_brightness_linux
+        run: flutter analyze
+
+      - name: Run screen_brightness_linux example tests
+        working-directory: ./screen_brightness_linux/example
+        run: |
+          flutter pub get
+          flutter test
+
+      # Compiles the plugin (with -Wall -Werror) and links it into an application,
+      # so a broken GTK/X11/XRandR/GSettings build cannot land.
+      - name: Build screen_brightness example for Linux (debug)
+        working-directory: ./screen_brightness/example
+        run: |
+          flutter pub get
+          flutter build linux --debug
+
+      # Release builds add -O3 -DNDEBUG, which enables a different warning set.
+      - name: Build screen_brightness example for Linux (release)
+        working-directory: ./screen_brightness/example
+        run: flutter build linux --release
