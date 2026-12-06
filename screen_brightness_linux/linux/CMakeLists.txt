@@ -17,6 +17,8 @@ set(PLUGIN_NAME "screen_brightness_linux_plugin")
 # Any new source files that you add to the plugin should be added here.
 add_library(${PLUGIN_NAME} SHARED
   "screen_brightness_linux_plugin.cc"
+  "brightness_backend.cc"
+  "auto_brightness.cc"
 )
 
 # Apply a standard set of build settings that are configured in the
@@ -35,8 +37,17 @@ target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
 # dependencies here.
 target_include_directories(${PLUGIN_NAME} INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include")
+
+# System dependencies used by the brightness backend and the auto brightness
+# provider: sysfs, X11 XRandR, GIO/GSettings and the logind D-Bus API.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0 glib-2.0)
+pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11 xrandr)
+
 target_link_libraries(${PLUGIN_NAME} PRIVATE flutter)
 target_link_libraries(${PLUGIN_NAME} PRIVATE PkgConfig::GTK)
+target_link_libraries(${PLUGIN_NAME} PRIVATE PkgConfig::GIO)
+target_link_libraries(${PLUGIN_NAME} PRIVATE PkgConfig::X11)
 
 # List of absolute paths to libraries that should be bundled with the plugin.
 # This list could contain prebuilt libraries, or libraries created by an

@@ -4,6 +4,10 @@ A Plugin for controlling screen brightness with application life cycle reset imp
 
 This plugin only changes application brightness not system brightness. So no permission is needed for this plugin.
 
+### Linux support
+
+Linux is supported through the [screen_brightness_linux](../screen_brightness_linux) federated implementation, so no extra dependency is needed. On Linux the brightness is changed through `/sys/class/backlight` when it is writable, falling back to the X11 XRandR `Backlight` property and then the logind D-Bus API. Automatic brightness (`isAutoBrightness` / `setAutoBrightness` / `onAutoBrightnessChanged`) is only available where the desktop exposes a toggle; currently that is GNOME's `org.gnome.settings-daemon.plugins.power ambient-enabled` setting. On other desktops `isAutoBrightness` returns `null` and `setAutoBrightness` throws, so the stream never emits. While the brightness streams are listened to, changes made outside the app are also reported, and `canChangeSystemBrightness` reflects whether a writable backend is actually available.
+
 ## Getting Started
 ### Install
 Add the following lines in your pubspec.yaml file

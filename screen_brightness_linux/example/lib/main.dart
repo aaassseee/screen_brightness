@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
 
 void main() {
@@ -338,6 +341,8 @@ class _SettingPageState extends State<SettingPage> {
   bool isAutoReset = true;
   bool isAnimate = true;
   bool canChangeSystemBrightness = true;
+  bool? isAutoBrightness;
+  StreamSubscription<bool>? autoBrightnessSubscription;
 
   @override
   void initState() {
@@ -345,6 +350,22 @@ class _SettingPageState extends State<SettingPage> {
     getIsAutoResetSetting();
     getIsAnimateSetting();
     getCanChangeSystemBrightness();
+    getIsAutoBrightnessSetting();
+    autoBrightnessSubscription =
+        ScreenBrightnessPlatform.instance.onAutoBrightnessChanged.listen((value) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        isAutoBrightness = value;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    autoBrightnessSubscription?.cancel();
+    super.dispose();
   }
 
   Future<void> getIsAutoResetSetting() async {
@@ -367,6 +388,26 @@ class _SettingPageState extends State<SettingPage> {
     setState(() {
       this.canChangeSystemBrightness = canChangeSystemBrightness;
     });
+  }
+
+  Future<void> getIsAutoBrightnessSetting() async {
+    final isAutoBrightness =
+        await ScreenBrightnessPlatform.instance.isAutoBrightness;
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      this.isAutoBrightness = isAutoBrightness;
+    });
+  }
+
+  Future<void> setAutoBrightness(bool value) async {
+    try {
+      await ScreenBrightnessPlatform.instance.setAutoBrightness(value);
+    } on PlatformException catch (e) {
+      debugPrint(e.toString());
+    }
+    await getIsAutoBrightnessSetting();
   }
 
   @override
@@ -396,6 +437,18 @@ class _SettingPageState extends State<SettingPage> {
                 await getIsAnimateSetting();
               },
             ),
+          ),
+          ListTile(
+            title: const Text('Auto Brightness'),
+            subtitle: isAutoBrightness == null
+                ? const Text('Not supported on this platform')
+                : null,
+            trailing: isAutoBrightness == null
+                ? null
+                : Switch(
+                    value: isAutoBrightness!,
+                    onChanged: (value) => setAutoBrightness(value),
+                  ),
           ),
           ListTile(
             title: const Text('Can change system brightness'),

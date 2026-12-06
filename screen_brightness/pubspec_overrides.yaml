@@ -16,3 +16,5 @@ dependency_overrides:
     path: ../screen_brightness_windows
   screen_brightness_ohos:
     path: ../screen_brightness_ohos
+  screen_brightness_linux:
+    path: ../screen_brightness_linux
