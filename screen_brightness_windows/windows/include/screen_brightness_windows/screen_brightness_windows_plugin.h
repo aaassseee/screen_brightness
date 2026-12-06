@@ -39,6 +39,8 @@ namespace screen_brightness
 
 		ScreenBrightnessChangedStreamHandler* application_screen_brightness_changed_stream_handler_ = nullptr;
 
+		ScreenBrightnessChangedStreamHandler* auto_brightness_changed_stream_handler_ = nullptr;
+
 		long minimum_screen_brightness_ = -1;
 
 		long maximum_screen_brightness_ = -1;
@@ -80,12 +82,28 @@ namespace screen_brightness
 		void HandleSetAutoResetMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call,
 			std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
+		void HandleIsAutoBrightnessMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+
+		void HandleSetAutoBrightnessMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call,
+			std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+
 		void HandleIsAnimateMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
 		void HandleSetAnimateMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call,
 			std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
 		void HandleCanChangeSystemBrightnessMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+
+		// Returns the arguments of |call| as an encodable map, or nullptr when the
+		// call carries no arguments or they are not a map. Never throws, unlike
+		// dereferencing arguments() directly.
+		[[nodiscard]] static const flutter::EncodableMap* ArgumentsOf(
+			const flutter::MethodCall<flutter::EncodableValue>& call);
+
+		// Returns the value stored under |key| in |call|, or nullptr when the call
+		// has no such argument. Never throws, unlike `arguments().at(key)`.
+		[[nodiscard]] static const flutter::EncodableValue* ArgumentOf(
+			const flutter::MethodCall<flutter::EncodableValue>& call, const char* key);
 
 		std::optional<LRESULT> HandleWindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
 

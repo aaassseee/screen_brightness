@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
 
 void main() {
@@ -338,6 +339,7 @@ class _SettingPageState extends State<SettingPage> {
   bool isAutoReset = true;
   bool isAnimate = true;
   bool canChangeSystemBrightness = true;
+  bool? isAutoBrightness;
 
   @override
   void initState() {
@@ -345,6 +347,7 @@ class _SettingPageState extends State<SettingPage> {
     getIsAutoResetSetting();
     getIsAnimateSetting();
     getCanChangeSystemBrightness();
+    getIsAutoBrightnessSetting();
   }
 
   Future<void> getIsAutoResetSetting() async {
@@ -363,9 +366,17 @@ class _SettingPageState extends State<SettingPage> {
 
   Future<void> getCanChangeSystemBrightness() async {
     final canChangeSystemBrightness =
-    await ScreenBrightnessPlatform.instance.canChangeSystemBrightness;
+        await ScreenBrightnessPlatform.instance.canChangeSystemBrightness;
     setState(() {
       this.canChangeSystemBrightness = canChangeSystemBrightness;
+    });
+  }
+
+  Future<void> getIsAutoBrightnessSetting() async {
+    final isAutoBrightness =
+        await ScreenBrightnessPlatform.instance.isAutoBrightness;
+    setState(() {
+      this.isAutoBrightness = isAutoBrightness;
     });
   }
 
@@ -396,6 +407,24 @@ class _SettingPageState extends State<SettingPage> {
                 await getIsAnimateSetting();
               },
             ),
+          ),
+          ListTile(
+            title: const Text('Auto Brightness'),
+            trailing: isAutoBrightness == null
+                ? const Text('Unknown')
+                : Switch(
+                    value: isAutoBrightness!,
+                    onChanged: (value) async {
+                      try {
+                        await ScreenBrightnessPlatform.instance
+                            .setAutoBrightness(value);
+                      } on PlatformException {
+                        // On Android the WRITE_SETTINGS page was opened, retry
+                        // after the user grants the permission.
+                      }
+                      await getIsAutoBrightnessSetting();
+                    },
+                  ),
           ),
           ListTile(
             title: const Text('Can change system brightness'),

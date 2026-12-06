@@ -48,6 +48,11 @@ Future<double> get systemBrightness async {
   }
 }
 ```
+
+`brightness` is clamped into `0.0` - `1.0` before it is applied, so out of range
+values are accepted instead of being rejected. `double.nan` is the exception, it
+throws a `RangeError`.
+
 #### Application brightness
 ```dart
 Future<double> get applicationBrightness async {
@@ -71,6 +76,11 @@ Future<void> setApplicationBrightness(double brightness) async {
   }
 }
 ```
+
+`brightness` is clamped into `0.0` - `1.0` before it is applied, so negative
+values are clamped to `0.0` as well. Use `resetApplicationScreenBrightness` to
+remove the override instead of passing `-1`. `double.nan` throws a `RangeError`.
+
 #### Reset application brightness
 ```dart
   Future<void> resetApplicationBrightness() async {
@@ -154,6 +164,94 @@ Widget build(BuildContext context) {
   );
 }
 ```
+
+#### Auto brightness
+```dart
+bool? isAutoBrightness;
+StreamSubscription<bool>? isAutoBrightnessSubscription;
+
+@override
+void initState() {
+  super.initState();
+  getIsAutoBrightnessSetting();
+  // Keeps the switch in sync when auto brightness is toggled outside of the
+  // app, e.g. from the system settings or the quick settings tile.
+  isAutoBrightnessSubscription =
+      ScreenBrightness.instance.onAutoBrightnessChanged.listen((value) {
+    setState(() {
+      isAutoBrightness = value;
+    });
+  });
+}
+
+@override
+void dispose() {
+  isAutoBrightnessSubscription?.cancel();
+  super.dispose();
+}
+
+Future<void> getIsAutoBrightnessSetting() async {
+  final isAutoBrightness = await ScreenBrightness.instance.isAutoBrightness;
+  setState(() {
+    this.isAutoBrightness = isAutoBrightness;
+  });
+}
+
+@override
+Widget build(BuildContext context) {
+  // null means the platform cannot report or change this setting.
+  if (isAutoBrightness == null) {
+    return const Text('Auto brightness is not supported');
+  }
+  return Switch(
+    value: isAutoBrightness!,
+    onChanged: (value) async {
+      try {
+        await ScreenBrightness.instance.setAutoBrightness(value);
+      } on PlatformException {
+        // On Android the `WRITE_SETTINGS` settings page was just opened,
+        // call `getIsAutoBrightnessSetting` again after the user grants it.
+      }
+      await getIsAutoBrightnessSetting();
+    },
+  );
+}
+```
+
+`isAutoBrightness` returns `null` on platforms that cannot report the setting
+(iOS, macOS, Windows and OHOS in this version) and on Android when the system
+setting is not available.
+
+`setAutoBrightness` throws a `PlatformException` with code `-1` and message
+`Unable to change auto brightness mode` when the platform cannot change the
+setting, so check `isAutoBrightness` before calling it. On Android the same error
+is thrown when the `WRITE_SETTINGS` permission has not been granted yet, the
+system settings page is opened so the user can grant the permission and retry.
+
+It also throws a `PlatformException` with code `-2` and message
+`Unexpected error on null isAutoBrightness` when the `isAutoBrightness` argument
+is missing.
+
+#### Auto brightness changed stream
+```dart
+@override
+Widget build(BuildContext context) {
+  return StreamBuilder<bool>(
+    stream: ScreenBrightness.instance.onAutoBrightnessChanged,
+    builder: (context, snapshot) {
+      return Text('Auto brightness: ${snapshot.data}');
+    },
+  );
+}
+```
+
+`onAutoBrightnessChanged` emits whenever the setting changes, including changes
+made by [ScreenBrightness.setAutoBrightness] and by the system settings or the
+quick settings tile.
+
+The stream only emits on platforms that support the setting. On the platforms
+that don't (iOS, macOS, Windows and OHOS in this version) it is an empty stream
+that never emits, so it is safe to listen to it on every platform.
 
 #### Can change system brightness
 ```dart

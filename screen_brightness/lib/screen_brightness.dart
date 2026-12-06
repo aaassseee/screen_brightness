@@ -25,6 +25,18 @@ class ScreenBrightness {
     return ScreenBrightnessPlatform.instance;
   }
 
+  /// Clamps [brightness] into the 0.0 - 1.0 range supported by every platform.
+  ///
+  /// `double.nan` cannot be ordered against the supported range, so it is
+  /// rejected with [RangeError] instead of being clamped.
+  static double _clampBrightness(double brightness) {
+    if (brightness.isNaN) {
+      throw RangeError.range(brightness, 0, 1, 'brightness');
+    }
+
+    return brightness.clamp(0.0, 1.0).toDouble();
+  }
+
   /// Returns system screen brightness.
   ///
   /// The value should be within 0.0 - 1.0. Otherwise, [RangeError.range] will
@@ -47,8 +59,9 @@ class ScreenBrightness {
 
   /// Set system screen brightness with double value.
   ///
-  /// The value should be within 0.0 - 1.0. Otherwise, [RangeError.range] will
-  /// be throw.
+  /// The value is clamped into the 0.0 - 1.0 range supported by every platform.
+  /// `double.nan` is not clamped, it throws [RangeError] because it cannot be
+  /// ordered against the supported range.
   ///
   /// This method is useful for user to change system screen brightness.
   ///
@@ -64,7 +77,7 @@ class ScreenBrightness {
   /// (Android only) Code: -10, Message: Unexpected error on activity binding
   /// Unexpected error when getting activity, activity may be null
   Future<void> setSystemScreenBrightness(double brightness) =>
-      _platform.setSystemScreenBrightness(brightness);
+      _platform.setSystemScreenBrightness(_clampBrightness(brightness));
 
   /// Returns stream with system screen brightness changes including
   /// [ScreenBrightness.setSystemScreenBrightness], system control center or
@@ -150,8 +163,13 @@ class ScreenBrightness {
 
   /// Set application screen brightness with double value.
   ///
-  /// The value should be within 0.0 - 1.0. Otherwise, [RangeError.range] will
-  /// be throw.
+  /// The value is clamped into the 0.0 - 1.0 range supported by every platform,
+  /// so negative values are clamped to `0.0` as well. `double.nan` is not
+  /// clamped, it throws [RangeError] because it cannot be ordered against the
+  /// supported range.
+  ///
+  /// Call [resetApplicationScreenBrightness] instead of passing `-1` when the
+  /// intent is to remove the application brightness override.
   ///
   /// This method is useful for user to change application screen brightness.
   ///
@@ -167,7 +185,7 @@ class ScreenBrightness {
   /// (Android only) Code: -10, Message: Unexpected error on activity binding
   /// Unexpected error when getting activity, activity may be null
   Future<void> setApplicationScreenBrightness(double brightness) =>
-      _platform.setApplicationScreenBrightness(brightness);
+      _platform.setApplicationScreenBrightness(_clampBrightness(brightness));
 
   /// Reset application screen brightness with (Android) -1 or (iOS)system
   /// brightness value.
@@ -269,6 +287,40 @@ class ScreenBrightness {
   /// having reset method.
   Future<void> setAutoReset(bool isAutoReset) =>
       _platform.setAutoReset(isAutoReset);
+
+  /// Returns boolean (nullable) to identify whether system automatic/adaptive
+  /// brightness is enabled.
+  ///
+  /// On platforms that don't support querying this setting this returns null.
+  /// Check it before calling [setAutoBrightness].
+  Future<bool?> get isAutoBrightness => _platform.isAutoBrightness;
+
+  /// Set system automatic/adaptive brightness on or off.
+  ///
+  /// On Android this toggles Settings.System.SCREEN_BRIGHTNESS_MODE and requires
+  /// the `WRITE_SETTINGS` permission.
+  ///
+  /// When the platform does not support changing this setting, it throws
+  /// [PlatformException] with code and message:
+  ///
+  /// Code: -1, Message: Unable to change auto brightness mode
+  ///
+  /// Code: -2, Message: Unexpected error on null isAutoBrightness
+  /// Cannot read parameter from method channel map
+  ///
+  /// (Android only) the same `-1` error is thrown when the `WRITE_SETTINGS`
+  /// permission has not been granted yet. The system settings page is opened so
+  /// the user can grant the permission and retry.
+  Future<void> setAutoBrightness(bool isAutoBrightness) =>
+      _platform.setAutoBrightness(isAutoBrightness);
+
+  /// Returns stream with system automatic/adaptive brightness changes
+  /// including [ScreenBrightness.setAutoBrightness] and the system settings.
+  ///
+  /// The stream emits on platforms that support the setting and never emits on
+  /// the platforms that don't, so it is safe to listen to on every platform.
+  Stream<bool> get onAutoBrightnessChanged =>
+      _platform.onAutoBrightnessChanged;
 
   /// Returns boolean to identify will animate when application screen brightness
   /// changed.

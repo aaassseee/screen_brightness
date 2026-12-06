@@ -14,6 +14,9 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     var applicationScreenBrightnessChangedEventChannel: FlutterEventChannel?
     let applicationScreenBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler()
     
+    var autoBrightnessChangedEventChannel: FlutterEventChannel?
+    let autoBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler()
+    
     var systemScreenBrightness: Float?
     var applicationScreenBrightness: Float?
     
@@ -32,6 +35,11 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
 
         instance.applicationScreenBrightnessChangedEventChannel = FlutterEventChannel(name: "github.com/aaassseee/screen_brightness/application_brightness_changed", binaryMessenger: registrar.messenger)
         instance.applicationScreenBrightnessChangedEventChannel!.setStreamHandler(instance.applicationScreenBrightnessChangedStreamHandler)
+
+        // macOS cannot report the setting, the channel is registered anyway so the
+        // Dart side can listen to it without a MissingPluginException.
+        instance.autoBrightnessChangedEventChannel = FlutterEventChannel(name: "github.com/aaassseee/screen_brightness/auto_brightness_changed", binaryMessenger: registrar.messenger)
+        instance.autoBrightnessChangedEventChannel!.setStreamHandler(instance.autoBrightnessChangedStreamHandler)
     }
     
     override init() {
@@ -77,6 +85,12 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         case "setAutoReset":
             handleSetAutoResetMethodCall(call: call, result: result)
 
+        case "isAutoBrightness":
+            handleIsAutoBrightnessMethodCall(result: result)
+
+        case "setAutoBrightness":
+            handleSetAutoBrightnessMethodCall(call: call, result: result)
+
         case "isAnimate":
             handleIsAnimateMethodCall(result: result)
 
@@ -108,13 +122,14 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         }
 
         let _brightness = Float(brightness.doubleValue)
+        let clampedBrightness = clampBrightness(_brightness)
         do {
             if (applicationScreenBrightness == nil) {
-                try setScreenBrightness(targetBrightness: _brightness)
-                handleApplicationScreenBrightnessChanged(_brightness)
+                try setScreenBrightness(targetBrightness: clampedBrightness)
+                handleApplicationScreenBrightnessChanged(clampedBrightness)
             }
-            systemScreenBrightness = _brightness
-            handleSystemScreenBrightnessChanged(_brightness)
+            systemScreenBrightness = clampedBrightness
+            handleSystemScreenBrightnessChanged(clampedBrightness)
             result(nil)
         } catch {
             result(FlutterError.init(code: "-1", message: "Unable to change system screen brightness", details: nil))
@@ -141,10 +156,11 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         }
         
         let _brightness = Float(brightness.doubleValue)
+        let clampedBrightness = clampBrightness(_brightness)
         do {
-            try setScreenBrightness(targetBrightness: _brightness)
-            applicationScreenBrightness = _brightness
-            handleApplicationScreenBrightnessChanged(_brightness)
+            try setScreenBrightness(targetBrightness: clampedBrightness)
+            applicationScreenBrightness = clampedBrightness
+            handleApplicationScreenBrightnessChanged(clampedBrightness)
             result(nil)
         } catch {
             result(FlutterError.init(code: "-1", message: "Unable to change application screen brightness", details: nil))
@@ -187,6 +203,25 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         
         self.isAutoReset = isAutoReset
         result(nil)
+    }
+
+    private func handleIsAutoBrightnessMethodCall(result: FlutterResult) {
+        // macOS does not expose an automatic brightness toggle through a public API
+        // in this plugin, so return nil to indicate the setting is unknown.
+        result(nil)
+    }
+
+    private func handleSetAutoBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
+        guard let parameters = call.arguments as? Dictionary<String, Any>,
+              parameters["isAutoBrightness"] as? Bool != nil else {
+            result(FlutterError.init(code: "-2", message: "Unexpected error on null isAutoBrightness", details: nil))
+            return
+        }
+
+        // macOS does not expose an automatic brightness toggle through a public API
+        // in this plugin, report the unsupported operation instead of pretending it
+        // was applied.
+        result(FlutterError.init(code: "-1", message: "Unable to change auto brightness mode", details: nil))
     }
 
     private func handleIsAnimateMethodCall(result: FlutterResult) {
@@ -292,6 +327,10 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
             IODisplaySetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, targetBrightness)
             IOObjectRelease(service)
         }
+    }
+
+    private func clampBrightness(_ brightness: Float) -> Float {
+        return min(max(brightness, 0.0), 1.0)
     }
 
     @objc private func getSystemBrightness(_: Timer) {

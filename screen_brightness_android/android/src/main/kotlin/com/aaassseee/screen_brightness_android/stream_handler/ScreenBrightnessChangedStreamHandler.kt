@@ -15,4 +15,9 @@ class ScreenBrightnessChangedStreamHandler(
         val eventSink = eventSink ?: return
         eventSink.success(brightness)
     }
+
+    fun addAutoBrightnessToEventSink(isAutoBrightness: Boolean) {
+        val eventSink = eventSink ?: return
+        eventSink.success(isAutoBrightness)
+    }
 }

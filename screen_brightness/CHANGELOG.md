@@ -1,3 +1,30 @@
+## Unreleased
+
+### Feature
+
+* add `isAutoBrightness` and `setAutoBrightness` to read and change the system automatic/adaptive brightness across all platforms
+  * Android toggles `Settings.System.SCREEN_BRIGHTNESS_MODE` and requires the `WRITE_SETTINGS` permission
+  * iOS, macOS, Windows and OHOS report the setting as unsupported (`isAutoBrightness` returns `null` and `setAutoBrightness` throws)
+  * `setAutoBrightness` reports `-2` when the `isAutoBrightness` argument is missing
+* add `onAutoBrightnessChanged` stream, it emits on Android and never emits on the platforms that cannot report the setting
+
+### Behavior change
+
+* `ScreenBrightness.setSystemScreenBrightness` and `ScreenBrightness.setApplicationScreenBrightness` now clamp out-of-range values into `0.0` - `1.0` instead of throwing the previously documented `RangeError.range`
+  * negative values are clamped to `0.0` on every platform, call `resetApplicationScreenBrightness` to remove the application brightness override instead of passing `-1`
+  * `double.nan` is not clamped, it still throws `RangeError.range` because it cannot be ordered against the supported range
+  * `ScreenBrightnessPlatform.setSystemScreenBrightness` and `ScreenBrightnessPlatform.setApplicationScreenBrightness` keep throwing `RangeError.range`, the clamping is applied by the `ScreenBrightness` facade before delegating to the platform
+
+### Fix
+
+* [screen_brightness_ios](../screen_brightness_ios) brightness animation stops before reaching the target value
+
+### Internal
+
+* override the federated packages with `pubspec_overrides.yaml` instead of `dependency_overrides` in `pubspec.yaml`
+  * `example/pubspec.yaml` keeps using `dependency_overrides` because a `pubspec_overrides.yaml` only applies to the package it lives in
+* publish `screen_brightness_platform_interface` and the five federated packages before `screen_brightness`, because its dependency constraints already require the unreleased versions
+
 ## 2.1.12
 
 ### Fix

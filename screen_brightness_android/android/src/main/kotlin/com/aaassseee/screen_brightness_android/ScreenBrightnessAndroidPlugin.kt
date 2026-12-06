@@ -20,7 +20,6 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import java.lang.reflect.Field
 import kotlin.math.sign
-import kotlin.properties.Delegates
 import androidx.core.net.toUri
 
 /**
@@ -28,7 +27,7 @@ import androidx.core.net.toUri
  */
 class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
     /**
-     * The MethodChannel that will the communication between Flutter and native Android
+     * The MethodChannel that will handle the communication between Flutter and native Android
      *
      * This local reference serves to register the plugin with the Flutter Engine and unregister it
      * when the Flutter Engine is detached from the Activity
@@ -46,6 +45,10 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     private lateinit var applicationScreenBrightnessChangedEventChannel: EventChannel
 
     private var applicationScreenBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler? = null
+
+    private lateinit var autoBrightnessChangedEventChannel: EventChannel
+
+    private var autoBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler? = null
 
     private val contextObserver: ContentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -65,6 +68,20 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     }
 
     /**
+     * Keeps [autoBrightnessChangedEventChannel] in sync when the automatic
+     * brightness mode is changed outside of this plugin, e.g. from the quick
+     * settings tile or the system settings.
+     */
+    private val autoBrightnessObserver: ContentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            super.onChange(selfChange)
+            val ctx = context ?: return
+            val isAutoBrightness = getAutoBrightness(ctx) ?: return
+            autoBrightnessChangedStreamHandler?.addAutoBrightnessToEventSink(isAutoBrightness)
+        }
+    }
+
+    /**
      * The value which will be init when this plugin is attached to the Flutter engine
      *
      * This value refer to the maximum brightness value.
@@ -72,14 +89,14 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
      * By system default the value should be 255.0f, however it vary in some OS, e.g. Miui.
      * Should not be changed in the future
      */
-    private var maximumScreenBrightness by Delegates.notNull<Float>()
+    private var maximumScreenBrightness: Float = 255.0f
 
     /**
      * The value which will be init when this plugin is attached to the Flutter engine
      *
      * This value refer to the brightness value between 0 and 1 when the application initialized.
      */
-    private var systemScreenBrightness by Delegates.notNull<Float>()
+    private var systemScreenBrightness: Float = 1.0f
 
     /**
      * The value which will be set when user called [handleSetApplicationScreenBrightnessMethodCall]
@@ -108,11 +125,18 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             "github.com/aaassseee/screen_brightness/application_brightness_changed"
         )
 
+        autoBrightnessChangedEventChannel = EventChannel(
+            flutterPluginBinding.binaryMessenger,
+            "github.com/aaassseee/screen_brightness/auto_brightness_changed"
+        )
+
+        maximumScreenBrightness = getScreenMaximumBrightness(flutterPluginBinding.applicationContext)
         try {
-            maximumScreenBrightness = getScreenMaximumBrightness(flutterPluginBinding.applicationContext)
             systemScreenBrightness = getSystemScreenBrightness(flutterPluginBinding.applicationContext)
         } catch (e: Settings.SettingNotFoundException) {
             e.printStackTrace()
+            // fallback to a safe default so the plugin won't crash if the system setting is unavailable
+            systemScreenBrightness = 1.0f
         }
 
         context = flutterPluginBinding.applicationContext
@@ -121,12 +145,21 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             false,
             contextObserver,
         )
+        // Auto brightness is toggled from the system settings or the quick
+        // settings tile, so the setting has to be observed on its own.
+        flutterPluginBinding.applicationContext.contentResolver.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
+            false,
+            autoBrightnessObserver,
+        )
         systemScreenBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler(null)
         systemScreenBrightnessChangedEventChannel.setStreamHandler(systemScreenBrightnessChangedStreamHandler)
 
         applicationScreenBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler(null)
         applicationScreenBrightnessChangedEventChannel.setStreamHandler(applicationScreenBrightnessChangedStreamHandler)
 
+        autoBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler(null)
+        autoBrightnessChangedEventChannel.setStreamHandler(autoBrightnessChangedStreamHandler)
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -143,6 +176,8 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             "hasApplicationScreenBrightnessChanged" -> handleHasApplicationScreenBrightnessChangedMethodCall(result)
             "isAutoReset" -> handleIsAutoResetMethodCall(result)
             "setAutoReset" -> handleSetAutoResetMethodCall(call, result)
+            "isAutoBrightness" -> handleIsAutoBrightnessMethodCall(result)
+            "setAutoBrightness" -> handleSetAutoBrightnessMethodCall(call, result)
             "isAnimate" -> handleIsAnimateMethodCall(result)
             "setAnimate" -> handleSetAnimateMethodCall(call, result)
             "canChangeSystemBrightness" -> handleCanChangeSystemBrightness(result)
@@ -169,14 +204,15 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             return
         }
 
-        val isSet = setSystemScreenBrightness(context, brightness)
+        val clampedBrightness = clampBrightness(brightness)
+        val isSet = setSystemScreenBrightness(context, clampedBrightness)
         if (!isSet) {
             result.error("-1", "Unable to change system screen brightness", null)
             return
         }
 
-        systemScreenBrightness = brightness
-        handleSystemScreenBrightnessChanged(brightness)
+        systemScreenBrightness = clampedBrightness
+        handleSystemScreenBrightnessChanged(clampedBrightness)
         result.success(null)
     }
 
@@ -228,14 +264,19 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             return
         }
 
-        val isSet = setWindowsAttributesBrightness(brightness)
+        // Defensive: a negative value is the platform "remove the override"
+        // sentinel (WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE is -1),
+        // so only non negative values are clamped. The Dart facade already
+        // clamps, this only matters when the method channel is used directly.
+        val useBrightness = if (brightness >= 0f) clampBrightness(brightness) else brightness
+        val isSet = setWindowsAttributesBrightness(useBrightness)
         if (!isSet) {
             result.error("-1", "Unable to change application screen brightness", null)
             return
         }
 
-        applicationScreenBrightness = brightness
-        handleApplicationScreenBrightnessChanged(brightness)
+        applicationScreenBrightness = useBrightness
+        handleApplicationScreenBrightnessChanged(useBrightness)
         result.success(null)
     }
 
@@ -280,6 +321,62 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
         result.success(null)
     }
 
+    private fun handleIsAutoBrightnessMethodCall(result: MethodChannel.Result) {
+        val ctx = context
+        if (ctx == null) {
+            result.error("-10", "Unexpected error on activity binding", null)
+            return
+        }
+        // null means the setting is not available on this device, report it as
+        // unknown instead of failing the whole call.
+        result.success(getAutoBrightness(ctx))
+    }
+
+    private fun getAutoBrightness(context: Context): Boolean? {
+        return try {
+            Settings.System.getInt(
+                context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE
+            ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        } catch (_: Settings.SettingNotFoundException) {
+            null
+        }
+    }
+
+    private fun handleSetAutoBrightnessMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        val ctx = context
+        if (ctx == null) {
+            result.error("-10", "Unexpected error on activity binding", null)
+            return
+        }
+
+        val isAuto: Boolean? = call.argument("isAutoBrightness") as? Boolean
+        if (isAuto == null) {
+            result.error("-2", "Unexpected error on null isAutoBrightness", null)
+            return
+        }
+
+        if (!canWriteSystemSetting(ctx)) {
+            // Request permission via system settings
+            // Caller should retry after user grants permission
+            Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS, "package:${ctx.packageName}".toUri()
+            ).let {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(it)
+            }
+            result.error("-1", "Unable to change auto brightness mode", null)
+            return
+        }
+        val mode = if (isAuto) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+        val isSet = Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
+        if (!isSet) {
+            result.error("-1", "Unable to change auto brightness mode", null)
+            return
+        }
+        autoBrightnessChangedStreamHandler?.addAutoBrightnessToEventSink(isAuto)
+        result.success(null)
+    }
+
     private fun handleIsAnimateMethodCall(result: MethodChannel.Result) {
         result.success(isAnimate)
     }
@@ -319,11 +416,14 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context?.contentResolver?.unregisterContentObserver(contextObserver)
+        context?.contentResolver?.unregisterContentObserver(autoBrightnessObserver)
         methodChannel.setMethodCallHandler(null)
         systemScreenBrightnessChangedEventChannel.setStreamHandler(null)
         systemScreenBrightnessChangedStreamHandler = null
         applicationScreenBrightnessChangedEventChannel.setStreamHandler(null)
         applicationScreenBrightnessChangedStreamHandler = null
+        autoBrightnessChangedEventChannel.setStreamHandler(null)
+        autoBrightnessChangedStreamHandler = null
     }
 
     private fun getSystemScreenBrightness(context: Context): Float {
@@ -335,6 +435,8 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     private fun setSystemScreenBrightness(context: Context, brightness: Float): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (!canWriteSystemSetting(context)) {
+                // Request permission via system settings
+                // Caller should retry after user grants permission
                 Intent(
                     Settings.ACTION_MANAGE_WRITE_SETTINGS, "package:${context.packageName}".toUri()
                 ).let {
@@ -369,14 +471,19 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     }
 
     private fun setWindowsAttributesBrightness(brightness: Float): Boolean {
+        val act = activity ?: return false
         return try {
-            val layoutParams: WindowManager.LayoutParams = activity!!.window.attributes
+            val layoutParams: WindowManager.LayoutParams = act.window.attributes
             layoutParams.screenBrightness = brightness
-            activity!!.window.attributes = layoutParams
+            act.window.attributes = layoutParams
             true
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun clampBrightness(brightness: Float): Float {
+        return brightness.coerceIn(0f, 1f)
     }
 
     private fun canWriteSystemSetting(context: Context): Boolean {

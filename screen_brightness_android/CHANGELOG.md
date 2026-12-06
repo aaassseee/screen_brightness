@@ -1,3 +1,17 @@
+## Unreleased
+
+### Feature
+
+* add `isAutoBrightness` and `setAutoBrightness` (toggles `Settings.System.SCREEN_BRIGHTNESS_MODE`)
+* add `onAutoBrightnessChanged` stream and observe `Settings.System.SCREEN_BRIGHTNESS_MODE` so toggles made outside of the plugin are emitted
+
+### Fix
+
+* clamp the incoming non negative brightness into `0.0` - `1.0` before applying it
+* `isAutoBrightness` returns null when the system setting is not available instead of failing the call
+* fallback to a safe default system brightness when the system setting cannot be read on attach
+* handle a null activity by returning `false` from `setWindowsAttributesBrightness` instead of relying on the exception handler
+
 ## 2.1.7
 
 ### Fix

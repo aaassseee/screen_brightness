@@ -16,6 +16,10 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// channel for preventing creating new stream.
   Stream<double>? _onSystemScreenBrightnessChanged;
 
+  /// Private auto brightness changed stream which is listened to event channel
+  /// for preventing creating new stream.
+  Stream<bool>? _onAutoBrightnessChanged;
+
   /// Returns system screen brightness.
   ///
   /// The value should be within 0.0 - 1.0. Otherwise, [RangeError.range] will
@@ -239,6 +243,49 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   Future<void> setAutoReset(bool isAutoReset) async {
     await pluginMethodChannel
         .invokeMethod(methodNameSetAutoReset, {"isAutoReset": isAutoReset});
+  }
+
+  /// Returns boolean (nullable) to identify whether system automatic/adaptive
+  /// brightness is enabled.
+  ///
+  /// On platforms that don't support querying this setting this returns null.
+  @override
+  Future<bool?> get isAutoBrightness async {
+    return await pluginMethodChannel
+        .invokeMethod<bool?>(methodNameIsAutoBrightness);
+  }
+
+  /// Set system automatic/adaptive brightness on or off.
+  ///
+  /// When [_channel.invokeMethod] fails to change auto brightness mode, it
+  /// throws [PlatformException] with code and message:
+  ///
+  /// Code: -1, Message: Unable to change auto brightness mode
+  /// Unable to change the setting, or on Android the `WRITE_SETTINGS`
+  /// permission has not been granted yet
+  ///
+  /// Code: -2, Message: Unexpected error on null isAutoBrightness
+  /// Cannot read parameter from method channel map
+  ///
+  /// (Android only) Code: -10, Message: Unexpected error on activity binding
+  /// Unexpected error when getting activity, activity may be null
+  @override
+  Future<void> setAutoBrightness(bool isAutoBrightness) async {
+    await pluginMethodChannel.invokeMethod(
+        methodNameSetAutoBrightness, {"isAutoBrightness": isAutoBrightness});
+  }
+
+  /// Returns stream with system automatic/adaptive brightness changes
+  /// including [setAutoBrightness] and the system settings.
+  ///
+  /// The stream emits on platforms that support the setting and never emits on
+  /// the platforms that don't.
+  @override
+  Stream<bool> get onAutoBrightnessChanged {
+    _onAutoBrightnessChanged ??= pluginEventChannelAutoBrightnessChanged
+        .receiveBroadcastStream()
+        .cast<bool>();
+    return _onAutoBrightnessChanged!;
   }
 
   /// Returns boolean to identify will animate when application screen brightness

@@ -1,3 +1,15 @@
+## Unreleased
+
+### Feature
+
+* add `isAutoBrightness` and `setAutoBrightness` (reports the setting as unsupported)
+* register the `auto_brightness_changed` event channel, it never emits because macOS cannot report the setting
+* `setAutoBrightness` reports `-2` when the `isAutoBrightness` argument is missing
+
+### Fix
+
+* clamp the incoming brightness into `0.0` - `1.0` before applying it
+
 ## 2.1.4
 
 ### Fix
