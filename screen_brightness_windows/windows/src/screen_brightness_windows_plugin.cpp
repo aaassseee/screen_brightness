@@ -188,6 +188,26 @@ namespace screen_brightness
 		result->Success(GetScreenBrightnessPercentage(system_screen_brightness_));
 	}
 
+	const flutter::EncodableMap* ScreenBrightnessWindowsPlugin::ArgumentsOf(
+		const flutter::MethodCall<flutter::EncodableValue>& call)
+	{
+		const flutter::EncodableValue* arguments = call.arguments();
+		return arguments == nullptr ? nullptr : std::get_if<flutter::EncodableMap>(arguments);
+	}
+
+	const flutter::EncodableValue* ScreenBrightnessWindowsPlugin::ArgumentOf(
+		const flutter::MethodCall<flutter::EncodableValue>& call, const char* key)
+	{
+		const flutter::EncodableMap* args = ArgumentsOf(call);
+		if (args == nullptr)
+		{
+			return nullptr;
+		}
+
+		const auto argument = args->find(flutter::EncodableValue(key));
+		return argument == args->end() ? nullptr : &argument->second;
+	}
+
 	void ScreenBrightnessWindowsPlugin::HandleSetSystemScreenBrightnessMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call, std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
 		if (window_handler_ == nullptr)
@@ -196,15 +216,14 @@ namespace screen_brightness
 			return;
 		}
 
-		const flutter::EncodableMap& args = std::get<flutter::EncodableMap>(*call.arguments());
-		const double brightness = std::get<double>(args.at(flutter::EncodableValue("brightness")));
-		if (std::isnan(brightness))
+		const double* brightness = std::get_if<double>(ArgumentOf(call, "brightness"));
+		if (brightness == nullptr || std::isnan(*brightness))
 		{
 			result->Error("-2", "Unexpected error on null brightness");
 			return;
 		}
 
-		const double clamped_brightness = std::clamp(brightness, 0.0, 1.0);
+		const double clamped_brightness = std::clamp(*brightness, 0.0, 1.0);
 
 		const long brightness_value = GetScreenBrightnessValueByPercentage(clamped_brightness);
 		try
@@ -270,15 +289,14 @@ namespace screen_brightness
 			return;
 		}
 
-		const flutter::EncodableMap& args = std::get<flutter::EncodableMap>(*call.arguments());
-		const double brightness = std::get<double>(args.at(flutter::EncodableValue("brightness")));
-		if (std::isnan(brightness))
+		const double* brightness = std::get_if<double>(ArgumentOf(call, "brightness"));
+		if (brightness == nullptr || std::isnan(*brightness))
 		{
 			result->Error("-2", "Unexpected error on null brightness");
 			return;
 		}
 
-		const double clamped_brightness = std::clamp(brightness, 0.0, 1.0);
+		const double clamped_brightness = std::clamp(*brightness, 0.0, 1.0);
 		const long brightness_value = GetScreenBrightnessValueByPercentage(clamped_brightness);
 		try
 		{
@@ -346,10 +364,14 @@ namespace screen_brightness
 
 	void ScreenBrightnessWindowsPlugin::HandleSetAutoResetMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call, const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
-		const flutter::EncodableMap& args = std::get<flutter::EncodableMap>(*call.arguments());
-		const bool is_auto_reset = std::get<bool>(args.at(flutter::EncodableValue("isAutoReset")));
+		const bool* is_auto_reset = std::get_if<bool>(ArgumentOf(call, "isAutoReset"));
+		if (is_auto_reset == nullptr)
+		{
+			result->Error("-2", "Unexpected error on null isAutoReset");
+			return;
+		}
 
-		is_auto_reset_ = is_auto_reset;
+		is_auto_reset_ = *is_auto_reset;
 		result->Success(nullptr);
 	}
 
@@ -362,16 +384,8 @@ namespace screen_brightness
 
 	void ScreenBrightnessWindowsPlugin::HandleSetAutoBrightnessMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call, const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
-		const flutter::EncodableMap* args =
-			call.arguments() == nullptr ? nullptr : std::get_if<flutter::EncodableMap>(call.arguments());
-		if (args == nullptr)
-		{
-			result->Error("-2", "Unexpected error on null isAutoBrightness");
-			return;
-		}
-
-		const auto is_auto_brightness = args->find(flutter::EncodableValue("isAutoBrightness"));
-		if (is_auto_brightness == args->end() || !std::holds_alternative<bool>(is_auto_brightness->second))
+		const bool* is_auto_brightness = std::get_if<bool>(ArgumentOf(call, "isAutoBrightness"));
+		if (is_auto_brightness == nullptr)
 		{
 			result->Error("-2", "Unexpected error on null isAutoBrightness");
 			return;
@@ -389,10 +403,14 @@ namespace screen_brightness
 
 	void ScreenBrightnessWindowsPlugin::HandleSetAnimateMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call, const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
-		const flutter::EncodableMap& args = std::get<flutter::EncodableMap>(*call.arguments());
-		const bool is_animate = std::get<bool>(args.at(flutter::EncodableValue("isAnimate")));
+		const bool* is_animate = std::get_if<bool>(ArgumentOf(call, "isAnimate"));
+		if (is_animate == nullptr)
+		{
+			result->Error("-2", "Unexpected error on null isAnimate");
+			return;
+		}
 
-		is_animate_ = is_animate;
+		is_animate_ = *is_animate;
 		result->Success(nullptr);
 	}
 

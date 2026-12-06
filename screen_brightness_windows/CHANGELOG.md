@@ -9,6 +9,7 @@
 ### Fix
 
 * clamp the incoming brightness into `0.0` - `1.0` before applying it
+* report `-2` instead of throwing when the `brightness`, `isAutoReset` or `isAnimate` argument is missing or has the wrong type
 
 ## 2.1.2
 
