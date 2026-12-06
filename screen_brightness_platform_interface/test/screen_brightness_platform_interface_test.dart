@@ -177,7 +177,8 @@ void main() {
           .setMockMethodCallHandler(
               pluginEventChannelSystemBrightnessChanged, null);
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(pluginEventChannelAutoBrightnessChanged, null);
+          .setMockMethodCallHandler(
+              pluginEventChannelAutoBrightnessChanged, null);
     });
 
     test('get platform instance', () {

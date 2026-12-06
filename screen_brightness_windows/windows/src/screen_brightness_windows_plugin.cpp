@@ -362,9 +362,16 @@ namespace screen_brightness
 
 	void ScreenBrightnessWindowsPlugin::HandleSetAutoBrightnessMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call, const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
-		const flutter::EncodableMap& args = std::get<flutter::EncodableMap>(*call.arguments());
-		const auto is_auto_brightness = args.find(flutter::EncodableValue("isAutoBrightness"));
-		if (is_auto_brightness == args.end() || !std::holds_alternative<bool>(is_auto_brightness->second))
+		const flutter::EncodableMap* args =
+			call.arguments() == nullptr ? nullptr : std::get_if<flutter::EncodableMap>(call.arguments());
+		if (args == nullptr)
+		{
+			result->Error("-2", "Unexpected error on null isAutoBrightness");
+			return;
+		}
+
+		const auto is_auto_brightness = args->find(flutter::EncodableValue("isAutoBrightness"));
+		if (is_auto_brightness == args->end() || !std::holds_alternative<bool>(is_auto_brightness->second))
 		{
 			result->Error("-2", "Unexpected error on null isAutoBrightness");
 			return;
