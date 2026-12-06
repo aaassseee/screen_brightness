@@ -23,7 +23,9 @@ class AutoBrightness {
   AutoBrightness(const AutoBrightness&) = delete;
   AutoBrightness& operator=(const AutoBrightness&) = delete;
 
-  // True when a writable automatic brightness toggle is available.
+  // True when the desktop exposes the automatic brightness setting. Writing it
+  // can still be rejected - for example when the key is locked by a dconf or
+  // GSettings policy - and Set() reports that by returning false.
   bool IsSupported() const { return settings_ != nullptr; }
 
   // Reads the current value. Returns false (and leaves |value| untouched) when
@@ -40,10 +42,6 @@ class AutoBrightness {
  private:
   static void OnSettingsChanged(GSettings* settings, const gchar* key,
                                 gpointer user_data);
-
-  // Optional capability probe: reports whether an ambient light sensor exists
-  // through iio-sensor-proxy. Diagnostic only, it does not enable IsSupported().
-  static gboolean ProbeSensorProxy();
 
   GSettings* settings_ = nullptr;
   gulong handler_id_ = 0;

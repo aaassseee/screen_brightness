@@ -35,11 +35,6 @@ AutoBrightness::AutoBrightness() {
 
   handler_id_ = g_signal_connect(settings_, "changed::ambient-enabled",
                                  G_CALLBACK(OnSettingsChanged), this);
-
-  // Report whether the hardware exposes an ambient light sensor (diagnostic).
-  if (ProbeSensorProxy()) {
-    g_debug("screen_brightness: ambient light sensor detected (iio-sensor-proxy)");
-  }
 }
 
 AutoBrightness::~AutoBrightness() {
@@ -87,41 +82,6 @@ void AutoBrightness::OnSettingsChanged(GSettings* settings, const gchar* key,
   const bool value =
       g_settings_get_boolean(settings, kAmbientEnabledKey) != FALSE;
   self->on_changed_(value);
-}
-
-gboolean AutoBrightness::ProbeSensorProxy() {
-  GError* error = nullptr;
-  GDBusConnection* connection = g_bus_get_sync(G_BUS_TYPE_SYSTEM, nullptr, &error);
-  if (connection == nullptr) {
-    if (error != nullptr) {
-      g_error_free(error);
-    }
-    return FALSE;
-  }
-
-  GVariant* result = g_dbus_connection_call_sync(
-      connection, "net.hadess.SensorProxy", "/net/hadess/SensorProxy",
-      "org.freedesktop.DBus.Properties", "Get",
-      g_variant_new("(ss)", "net.hadess.SensorProxy", "HasAmbientLight"),
-      G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, 1000, nullptr, &error);
-
-  gboolean has_sensor = FALSE;
-  if (result != nullptr) {
-    GVariant* inner = nullptr;
-    g_variant_get(result, "(v)", &inner);
-    if (inner != nullptr) {
-      if (g_variant_is_of_type(inner, G_VARIANT_TYPE_BOOLEAN)) {
-        has_sensor = g_variant_get_boolean(inner);
-      }
-      g_variant_unref(inner);
-    }
-    g_variant_unref(result);
-  } else if (error != nullptr) {
-    g_error_free(error);
-  }
-
-  g_object_unref(connection);
-  return has_sensor;
 }
 
 }  // namespace screen_brightness_linux

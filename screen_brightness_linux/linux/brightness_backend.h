@@ -5,6 +5,26 @@
 
 namespace screen_brightness_linux {
 
+// Lowest raw value written to a sysfs backlight device. Writing 0 turns many
+// panels fully off, which leaves the user with a black screen and no way to
+// raise the brightness again, so the value is floored like the desktop
+// brightness daemons do.
+constexpr long kMinimumBacklightValue = 1;
+
+// Scores a sysfs "type" value so firmware/platform backlights are preferred
+// over raw ones when several devices exist. Higher is better.
+int BacklightTypeScore(const gchar* type);
+
+// Maps a raw device brightness into 0.0 - 1.0, clamped into the supported
+// range. A stale XRandR range or a driver that reports a value outside
+// |minimum| - |maximum| would otherwise reach Dart as an out of range value and
+// make the `application`/`system` getters throw RangeError.
+double BrightnessPercentage(double minimum, double maximum, double current);
+
+// Maps a normalised brightness (0.0 - 1.0) into raw device units, clamped into
+// |minimum| - |maximum|. Returns |minimum| when the range is not usable.
+long BrightnessValue(double percentage, double minimum, double maximum);
+
 // Reads the current backlight brightness in raw device units.
 //
 // The backend tries sysfs (/sys/class/backlight) first and falls back to the
@@ -22,8 +42,10 @@ bool ReadBrightness(double& minimum, double& maximum, double& current,
 bool WriteBrightness(double percentage);
 
 // Returns true when at least one backend is currently able to change the
-// brightness (a writable sysfs device, a usable X11 XRandR backlight, or a
-// reachable logind session). Used to answer `canChangeSystemBrightness`.
+// brightness: a writable sysfs device, a usable X11 XRandR backlight, or a
+// sysfs device plus a reachable logind session. A reachable system bus alone is
+// not enough because SetBrightness needs a backlight device to talk about.
+// Used to answer `canChangeSystemBrightness`.
 bool CanChangeBrightness();
 
 }  // namespace screen_brightness_linux

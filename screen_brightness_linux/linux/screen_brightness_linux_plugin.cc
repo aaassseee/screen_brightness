@@ -2,10 +2,9 @@
 
 #include <flutter_linux/flutter_linux.h>
 #include <gtk/gtk.h>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <exception>
-#include <iostream>
 
 #include "auto_brightness.h"
 #include "brightness_backend.h"
@@ -14,44 +13,45 @@
   (G_TYPE_CHECK_INSTANCE_CAST((obj), screen_brightness_linux_plugin_get_type(), \
                               ScreenBrightnessLinuxPlugin))
 
+// NOTE: g_object_new() allocates the instance with zeroed memory and never runs
+// a C++ constructor, so default member initializers are *not* applied. Every
+// field that needs a non-zero default (the -1 brightness sentinels and the
+// is_auto_reset/is_animate defaults) is initialised in
+// screen_brightness_linux_plugin_init() below.
 struct _ScreenBrightnessLinuxPlugin {
     GObject parent_instance;
 
-    FlPluginRegistrar *registrar = nullptr;
+    FlMethodChannel *method_channel;
 
-    FlMethodChannel *method_channel = nullptr;
+    FlEventChannel *system_screen_brightness_changed_event_channel;
 
-    FlEventChannel *system_screen_brightness_changed_event_channel = nullptr;
+    FlEventChannel *application_screen_brightness_changed_event_channel;
 
-    FlEventChannel *application_screen_brightness_changed_event_channel = nullptr;
+    FlEventChannel *auto_brightness_changed_event_channel;
 
-    FlEventChannel *auto_brightness_changed_event_channel = nullptr;
+    screen_brightness_linux::AutoBrightness *auto_brightness;
 
-    screen_brightness_linux::AutoBrightness *auto_brightness = nullptr;
+    guint brightness_poll_source_id;
 
-    guint brightness_poll_source_id = 0;
+    gboolean system_brightness_stream_listening;
 
-    gboolean system_brightness_stream_listening = FALSE;
+    gboolean application_brightness_stream_listening;
 
-    gboolean application_brightness_stream_listening = FALSE;
+    gboolean auto_brightness_stream_listening;
 
-    gdouble system_brightness_ = -1;
+    gdouble system_brightness_;
 
-    gdouble application_brightness_ = -1;
+    gdouble application_brightness_;
 
-    gdouble minimum_brightness_ = -1;
+    gboolean is_auto_reset_;
 
-    gdouble maximum_brightness_ = -1;
+    gboolean is_animate_;
 
-    gboolean is_auto_reset_ = true;
+    GtkWidget *toplevel_window;
 
-    gboolean is_animate_ = true;
+    guint is_active_handler_id;
 
-    GtkWidget *toplevel_window = nullptr;
-
-    guint is_active_handler_id = 0;
-
-    guint window_state_handler_id = 0;
+    guint window_state_handler_id;
 };
 
 G_DEFINE_TYPE(ScreenBrightnessLinuxPlugin, screen_brightness_linux_plugin, g_object_get_type()
@@ -204,47 +204,65 @@ static gboolean screen_brightness_linux_plugin_get_brightness(double &minimum_br
     return found;
 }
 
-static void screen_brightness_linux_plugin_set_brightness(double brightness) {
-    screen_brightness_linux::WriteBrightness(brightness);
+// Writes a normalised brightness and reports whether a backend applied it.
+// WriteBrightness() reports failures through its return value instead of
+// throwing, so callers have to check the result rather than wrap the call in a
+// try/catch (a C++ exception never reaches here).
+static gboolean screen_brightness_linux_plugin_set_brightness(double brightness) {
+    return screen_brightness_linux::WriteBrightness(brightness) ? TRUE : FALSE;
 }
 
-static double
-screen_brightness_linux_plugin_get_brightness_percentage(double minimum_brightness,
-                                                           double maximum_brightness,
-                                                           double brightness) {
-    if (maximum_brightness == minimum_brightness) {
+// Maps a raw brightness value into 0.0 - 1.0, clamped into the supported range.
+static double screen_brightness_linux_plugin_brightness_percentage(double minimum_brightness,
+                                                                  double maximum_brightness,
+                                                                  double brightness) {
+    return screen_brightness_linux::BrightnessPercentage(minimum_brightness, maximum_brightness,
+                                                         brightness);
+}
+
+// Clamps a brightness value received from Dart. The `ScreenBrightness` facade
+// already clamps, but `ScreenBrightnessPlatform` can also be used directly.
+static double screen_brightness_linux_plugin_clamp_brightness(double brightness) {
+    if (std::isnan(brightness)) {
         return 0;
     }
-    return (brightness - minimum_brightness) / (maximum_brightness - minimum_brightness);
+    return std::min(std::max(brightness, 0.0), 1.0);
 }
 
+// Brightness events are only sent while the Dart side is listening, matching
+// fl_event_channel_send()'s contract ("Events should only be sent once the
+// channel is being listened to"). The call is a C API that reports failures
+// through its return value and GError, so the result is checked instead of
+// wrapping it in a try/catch that can never run.
 static void
 screen_brightness_linux_plugin_handle_system_screen_brightness_changed(ScreenBrightnessLinuxPlugin *self,
                                                                        double brightness) {
-    if (self->system_screen_brightness_changed_event_channel == nullptr) {
+    if (self->system_screen_brightness_changed_event_channel == nullptr ||
+        !self->system_brightness_stream_listening) {
         return;
     }
 
-    try {
-        fl_event_channel_send(self->system_screen_brightness_changed_event_channel,
-                              fl_value_new_float(brightness), nullptr, nullptr);
-    } catch (const std::exception &exception) {
-        std::cout << exception.what() << std::endl;
+    g_autoptr(GError) error = nullptr;
+    if (!fl_event_channel_send(self->system_screen_brightness_changed_event_channel,
+                               fl_value_new_float(brightness), nullptr, &error)) {
+        g_warning("Failed to send system brightness event: %s",
+                  error != nullptr ? error->message : "unknown error");
     }
 }
 
 static void
 screen_brightness_linux_plugin_handle_application_screen_brightness_changed(ScreenBrightnessLinuxPlugin *self,
                                                                              double brightness) {
-    if (self->application_screen_brightness_changed_event_channel == nullptr) {
+    if (self->application_screen_brightness_changed_event_channel == nullptr ||
+        !self->application_brightness_stream_listening) {
         return;
     }
 
-    try {
-        fl_event_channel_send(self->application_screen_brightness_changed_event_channel,
-                              fl_value_new_float(brightness), nullptr, nullptr);
-    } catch (const std::exception &exception) {
-        std::cout << exception.what() << std::endl;
+    g_autoptr(GError) error = nullptr;
+    if (!fl_event_channel_send(self->application_screen_brightness_changed_event_channel,
+                               fl_value_new_float(brightness), nullptr, &error)) {
+        g_warning("Failed to send application brightness event: %s",
+                  error != nullptr ? error->message : "unknown error");
     }
 }
 
@@ -268,10 +286,7 @@ static gboolean screen_brightness_linux_plugin_poll_brightness(gpointer user_dat
         return G_SOURCE_CONTINUE;
     }
 
-    self->minimum_brightness_ = minimum_brightness;
-    self->maximum_brightness_ = maximum_brightness;
-
-    const double brightness = screen_brightness_linux_plugin_get_brightness_percentage(
+    const double brightness = screen_brightness_linux_plugin_brightness_percentage(
             minimum_brightness, maximum_brightness, current_brightness);
     if (std::fabs(brightness - self->system_brightness_) < 0.001) {
         return G_SOURCE_CONTINUE;
@@ -295,18 +310,18 @@ static void screen_brightness_linux_plugin_update_brightness_poll(ScreenBrightne
     }
 }
 
+// Restores the system brightness when the application leaves the foreground.
 static void screen_brightness_linux_plugin_on_application_pause(ScreenBrightnessLinuxPlugin *self) {
     if (self->system_brightness_ == -1) {
         return;
     }
 
-    try {
-        screen_brightness_linux_plugin_set_brightness(self->system_brightness_);
-    } catch (const std::exception &exception) {
-        std::cout << exception.what() << std::endl;
+    if (!screen_brightness_linux_plugin_set_brightness(self->system_brightness_)) {
+        g_warning("Failed to restore the system brightness");
     }
 }
 
+// Re-reads the system brightness and re-applies the application override, if any.
 static void screen_brightness_linux_plugin_on_application_resume(ScreenBrightnessLinuxPlugin *self) {
     double minimum_brightness = -1;
     double maximum_brightness = -1;
@@ -317,10 +332,7 @@ static void screen_brightness_linux_plugin_on_application_resume(ScreenBrightnes
         return;
     }
 
-    self->minimum_brightness_ = minimum_brightness;
-    self->maximum_brightness_ = maximum_brightness;
-
-    double system_brightness = screen_brightness_linux_plugin_get_brightness_percentage(
+    const double system_brightness = screen_brightness_linux_plugin_brightness_percentage(
             minimum_brightness, maximum_brightness, current_brightness);
     self->system_brightness_ = system_brightness;
     screen_brightness_linux_plugin_handle_system_screen_brightness_changed(self, system_brightness);
@@ -331,10 +343,8 @@ static void screen_brightness_linux_plugin_on_application_resume(ScreenBrightnes
         return;
     }
 
-    try {
-        screen_brightness_linux_plugin_set_brightness(self->application_brightness_);
-    } catch (const std::exception &exception) {
-        std::cout << exception.what() << std::endl;
+    if (!screen_brightness_linux_plugin_set_brightness(self->application_brightness_)) {
+        g_warning("Failed to re-apply the application brightness");
     }
 }
 
@@ -370,20 +380,29 @@ screen_brightness_linux_plugin_handle_set_system_screen_brightness_method_call(S
         return;
     }
 
-    double brightness = fl_value_get_float(brightness_value);
-    try {
-        if (self->application_brightness_ == -1) {
-            screen_brightness_linux_plugin_set_brightness(brightness);
-            screen_brightness_linux_plugin_handle_application_screen_brightness_changed(self,
-                                                                                        brightness);
-        }
-        self->system_brightness_ = brightness;
-        screen_brightness_linux_plugin_handle_system_screen_brightness_changed(self, brightness);
-        fl_method_call_respond_success(method_call, nullptr, nullptr);
-    } catch (const std::exception &exception) {
-        fl_method_call_respond_error(method_call, "-1",
-                                     "Unable to change system screen brightness", nullptr, nullptr);
+    const double raw_brightness = fl_value_get_float(brightness_value);
+    if (std::isnan(raw_brightness)) {
+        fl_method_call_respond_error(method_call, "-2", "Unexpected error on parameter", nullptr,
+                                     nullptr);
+        return;
     }
+    const double brightness = screen_brightness_linux_plugin_clamp_brightness(raw_brightness);
+
+    // While an application override is active the plugin owns the hardware and
+    // only the cached system value changes.
+    if (self->application_brightness_ == -1) {
+        if (!screen_brightness_linux_plugin_set_brightness(brightness)) {
+            fl_method_call_respond_error(method_call, "-1",
+                                         "Unable to change system screen brightness", nullptr,
+                                         nullptr);
+            return;
+        }
+        screen_brightness_linux_plugin_handle_application_screen_brightness_changed(self, brightness);
+    }
+
+    self->system_brightness_ = brightness;
+    screen_brightness_linux_plugin_handle_system_screen_brightness_changed(self, brightness);
+    fl_method_call_respond_success(method_call, nullptr, nullptr);
 }
 
 static void
@@ -401,10 +420,7 @@ screen_brightness_linux_plugin_handle_get_application_screen_brightness_method_c
         return;
     }
 
-    self->minimum_brightness_ = minimum_brightness;
-    self->maximum_brightness_ = maximum_brightness;
-
-    double brightness_percentage = screen_brightness_linux_plugin_get_brightness_percentage(
+    const double brightness_percentage = screen_brightness_linux_plugin_brightness_percentage(
             minimum_brightness, maximum_brightness, current_brightness);
 
     fl_method_call_respond_success(method_call, fl_value_new_float(brightness_percentage), nullptr);
@@ -428,17 +444,24 @@ screen_brightness_linux_plugin_handle_set_application_screen_brightness_method_c
         return;
     }
 
-    double brightness = fl_value_get_float(brightness_value);
-    try {
-        screen_brightness_linux_plugin_set_brightness(brightness);
-        self->application_brightness_ = brightness;
-        screen_brightness_linux_plugin_handle_application_screen_brightness_changed(self, brightness);
-        fl_method_call_respond_success(method_call, nullptr, nullptr);
-    } catch (const std::exception &exception) {
+    const double raw_brightness = fl_value_get_float(brightness_value);
+    if (std::isnan(raw_brightness)) {
+        fl_method_call_respond_error(method_call, "-2", "Unexpected error on parameter", nullptr,
+                                     nullptr);
+        return;
+    }
+    const double brightness = screen_brightness_linux_plugin_clamp_brightness(raw_brightness);
+
+    if (!screen_brightness_linux_plugin_set_brightness(brightness)) {
         fl_method_call_respond_error(method_call, "-1",
                                      "Unable to change application screen brightness", nullptr,
                                      nullptr);
+        return;
     }
+
+    self->application_brightness_ = brightness;
+    screen_brightness_linux_plugin_handle_application_screen_brightness_changed(self, brightness);
+    fl_method_call_respond_success(method_call, nullptr, nullptr);
 }
 
 static void
@@ -450,17 +473,17 @@ screen_brightness_linux_plugin_handle_reset_application_screen_brightness_method
         return;
     }
 
-    try {
-        screen_brightness_linux_plugin_set_brightness(self->system_brightness_);
-        self->application_brightness_ = -1;
-        screen_brightness_linux_plugin_handle_application_screen_brightness_changed(self,
-                                                                                    self->system_brightness_);
-        fl_method_call_respond_success(method_call, nullptr, nullptr);
-    } catch (const std::exception &exception) {
+    if (!screen_brightness_linux_plugin_set_brightness(self->system_brightness_)) {
         fl_method_call_respond_error(method_call, "-1",
                                      "Unable to reset application screen brightness", nullptr,
                                      nullptr);
+        return;
     }
+
+    self->application_brightness_ = -1;
+    screen_brightness_linux_plugin_handle_application_screen_brightness_changed(
+            self, self->system_brightness_);
+    fl_method_call_respond_success(method_call, nullptr, nullptr);
 }
 
 static void
@@ -531,15 +554,16 @@ static void screen_brightness_linux_plugin_handle_can_change_system_brightness_m
 
 static void screen_brightness_linux_plugin_handle_auto_brightness_changed(ScreenBrightnessLinuxPlugin *self,
                                                                           gboolean is_auto_brightness) {
-    if (self->auto_brightness_changed_event_channel == nullptr) {
+    if (self->auto_brightness_changed_event_channel == nullptr ||
+        !self->auto_brightness_stream_listening) {
         return;
     }
 
-    try {
-        fl_event_channel_send(self->auto_brightness_changed_event_channel,
-                              fl_value_new_bool(is_auto_brightness != FALSE), nullptr, nullptr);
-    } catch (const std::exception &exception) {
-        std::cout << exception.what() << std::endl;
+    g_autoptr(GError) error = nullptr;
+    if (!fl_event_channel_send(self->auto_brightness_changed_event_channel,
+                               fl_value_new_bool(is_auto_brightness != FALSE), nullptr, &error)) {
+        g_warning("Failed to send auto brightness event: %s",
+                  error != nullptr ? error->message : "unknown error");
     }
 }
 
@@ -588,6 +612,10 @@ static void screen_brightness_linux_plugin_handle_set_auto_brightness_method_cal
     fl_method_call_respond_success(method_call, nullptr, nullptr);
 }
 
+// Losing the toplevel's "is-active" state is treated as the application leaving
+// the foreground - the same thing the Windows implementation does on
+// WM_ACTIVATEAPP - so alt-tabbing or opening a system dialog restores the system
+// brightness until the window is focused again.
 static void on_toplevel_notify_is_active(GObject *object, GParamSpec *pspec, gpointer user_data) {
     ScreenBrightnessLinuxPlugin *self = SCREEN_BRIGHTNESS_LINUX_PLUGIN(user_data);
     if (!self->is_auto_reset_) {
@@ -628,7 +656,10 @@ static void screen_brightness_linux_plugin_dispose(GObject *object) {
         self->brightness_poll_source_id = 0;
     }
 
-    if (self->toplevel_window != nullptr && GTK_IS_WINDOW(self->toplevel_window)) {
+    // The weak pointer is cleared when the window is destroyed, so the handler
+    // ids and the pointer are always valid here even if the window went away
+    // before the plugin did.
+    if (self->toplevel_window != nullptr) {
         if (self->is_active_handler_id > 0) {
             g_signal_handler_disconnect(self->toplevel_window, self->is_active_handler_id);
             self->is_active_handler_id = 0;
@@ -637,10 +668,11 @@ static void screen_brightness_linux_plugin_dispose(GObject *object) {
             g_signal_handler_disconnect(self->toplevel_window, self->window_state_handler_id);
             self->window_state_handler_id = 0;
         }
+        g_object_remove_weak_pointer(G_OBJECT(self->toplevel_window),
+                                     reinterpret_cast<gpointer *>(&self->toplevel_window));
+        self->toplevel_window = nullptr;
     }
-    self->toplevel_window = nullptr;
 
-    g_clear_object(&self->registrar);
     g_clear_object(&self->method_channel);
     g_clear_object(&self->system_screen_brightness_changed_event_channel);
     g_clear_object(&self->application_screen_brightness_changed_event_channel);
@@ -657,7 +689,12 @@ static void screen_brightness_linux_plugin_class_init(ScreenBrightnessLinuxPlugi
 }
 
 static void screen_brightness_linux_plugin_init(ScreenBrightnessLinuxPlugin *self) {
-
+    // g_object_new() zeroes the instance, so the defaults that every other
+    // platform uses have to be applied here instead of in the struct.
+    self->system_brightness_ = -1;
+    self->application_brightness_ = -1;
+    self->is_auto_reset_ = TRUE;
+    self->is_animate_ = TRUE;
 }
 
 static void method_call_cb(FlMethodChannel *channel, FlMethodCall *method_call,
@@ -670,17 +707,15 @@ void screen_brightness_linux_plugin_register_with_registrar(FlPluginRegistrar *r
     ScreenBrightnessLinuxPlugin *self = SCREEN_BRIGHTNESS_LINUX_PLUGIN(
             g_object_new(screen_brightness_linux_plugin_get_type(), nullptr));
 
-    self->registrar = FL_PLUGIN_REGISTRAR(g_object_ref(registrar));
-
-    // Initialize system brightness
+    // Initialise the system brightness from the current hardware value. When no
+    // backend can report it the -1 sentinel from _init() is kept, so
+    // getSystemScreenBrightness answers with the documented -11 error.
     double minimum_brightness = -1;
     double maximum_brightness = -1;
     double current_brightness = -1;
     if (screen_brightness_linux_plugin_get_brightness(minimum_brightness, maximum_brightness,
                                                       current_brightness)) {
-        self->minimum_brightness_ = minimum_brightness;
-        self->maximum_brightness_ = maximum_brightness;
-        self->system_brightness_ = screen_brightness_linux_plugin_get_brightness_percentage(
+        self->system_brightness_ = screen_brightness_linux_plugin_brightness_percentage(
                 minimum_brightness, maximum_brightness, current_brightness);
     }
 
@@ -761,6 +796,7 @@ void screen_brightness_linux_plugin_register_with_registrar(FlPluginRegistrar *r
             self->auto_brightness_changed_event_channel,
             [](FlEventChannel *, FlValue *, gpointer user_data) -> FlMethodErrorResponse * {
                 ScreenBrightnessLinuxPlugin *plugin = SCREEN_BRIGHTNESS_LINUX_PLUGIN(user_data);
+                plugin->auto_brightness_stream_listening = TRUE;
                 if (plugin->auto_brightness != nullptr &&
                     plugin->auto_brightness->IsSupported()) {
                     bool current = false;
@@ -773,24 +809,29 @@ void screen_brightness_linux_plugin_register_with_registrar(FlPluginRegistrar *r
             },
             [](FlEventChannel *, FlValue *,
                gpointer user_data) -> FlMethodErrorResponse * {
+                ScreenBrightnessLinuxPlugin *plugin = SCREEN_BRIGHTNESS_LINUX_PLUGIN(user_data);
+                plugin->auto_brightness_stream_listening = FALSE;
                 return nullptr;
             },
             g_object_ref(self), g_object_unref);
 
-    // Connect to window lifecycle signals for auto-reset
+    // Connect to the toplevel window signals that drive the auto reset.
+    // g_signal_connect_object() disconnects automatically if the plugin is
+    // finalized before the window, and the weak pointer keeps |toplevel_window|
+    // from dangling when the window is destroyed first.
     GtkWidget *view = GTK_WIDGET(fl_plugin_registrar_get_view(registrar));
     if (view != nullptr) {
         GtkWidget *toplevel = gtk_widget_get_toplevel(view);
         if (GTK_IS_WINDOW(toplevel)) {
             self->toplevel_window = toplevel;
-            self->is_active_handler_id = g_signal_connect(toplevel, "notify::is-active",
-                                                          G_CALLBACK(
-                                                                  on_toplevel_notify_is_active),
-                                                          self);
-            self->window_state_handler_id = g_signal_connect(toplevel, "window-state-event",
-                                                             G_CALLBACK(
-                                                                     on_toplevel_window_state_event),
-                                                             self);
+            g_object_add_weak_pointer(G_OBJECT(toplevel),
+                                      reinterpret_cast<gpointer *>(&self->toplevel_window));
+            self->is_active_handler_id = g_signal_connect_object(
+                    toplevel, "notify::is-active", G_CALLBACK(on_toplevel_notify_is_active), self,
+                    static_cast<GConnectFlags>(0));
+            self->window_state_handler_id = g_signal_connect_object(
+                    toplevel, "window-state-event", G_CALLBACK(on_toplevel_window_state_event),
+                    self, static_cast<GConnectFlags>(0));
         }
     }
 

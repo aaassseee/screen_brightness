@@ -9,6 +9,7 @@
 * add `onAutoBrightnessChanged` stream, it emits on Android and never emits on the platforms that cannot report the setting
 * endorse the [screen_brightness_linux](../screen_brightness_linux) federated implementation, so `screen_brightness` now supports Linux automatically
   * Linux uses `/sys/class/backlight`, then X11 XRandR, then logind for brightness
+  * `isAutoReset` and `isAnimate` default to `true` and application lifecycle changes reset the brightness like the other platforms
   * automatic brightness is read/written/streamed on GNOME and reported as unsupported elsewhere
 
 ### Behavior change

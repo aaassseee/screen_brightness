@@ -10,9 +10,22 @@ Brightness is changed through the first backend that succeeds:
 2. the X11 XRandR `Backlight` output property
 3. the `org.freedesktop.login1` D-Bus `SetBrightness` method
 
+`canChangeSystemBrightness` reports whether a writable backend is actually available. `setSystemScreenBrightness`, `setApplicationScreenBrightness` and `resetApplicationScreenBrightness` throw a `PlatformException` with code `-1` when none of the backends could apply the value, instead of reporting a success that never happened.
+
 Automatic/adaptive brightness (`isAutoBrightness`, `setAutoBrightness`, `onAutoBrightnessChanged`) is only supported where the desktop exposes a toggle. Currently this is GNOME's `org.gnome.settings-daemon.plugins.power ambient-enabled` setting. On other desktops `isAutoBrightness` returns `null` and `setAutoBrightness` throws, so the stream never emits.
 
-While the system or application brightness stream is listened to, the plugin polls the hardware and emits on `onSystemScreenBrightnessChanged` / `onApplicationScreenBrightnessChanged` when the brightness is changed outside the app (brightness keys, desktop settings, other applications). `canChangeSystemBrightness` reports whether a writable backend (sysfs, X11 XRandR or logind) is currently available.
+While the system or application brightness stream is listened to, the plugin polls the hardware and emits on `onSystemScreenBrightnessChanged` / `onApplicationScreenBrightnessChanged` when the brightness is changed outside the app (brightness keys, desktop settings, other applications). The device discovery is cached and only the attributes that change are re-read on each poll.
+
+## Behaviour notes
+
+* `isAutoReset` and `isAnimate` default to `true`, like the other platforms. `setAnimate` is accepted for API parity, but the hardware write is applied immediately and is not animated.
+* Losing the window focus (`is-active`) or minimizing is treated as the application leaving the foreground, the same way the Windows implementation treats `WM_ACTIVATEAPP`, so alt-tabbing or opening a system dialog restores the system brightness until the window is focused again. Call `setAutoReset(false)` to opt out.
+* The sysfs backend floors the written raw value at `1`, because writing `0` turns many panels fully off and leaves the user with a black screen and no way to raise the brightness from the application again.
+* A rejected XRandR request is reported as a failed write instead of aborting the process, so the logind fallback still runs.
+
+## Sandbox limitations
+
+Flatpak, Snap and other sandboxed runtimes cannot read or write `/sys/class/backlight`, cannot use the X11 `Backlight` property and are normally not allowed to call `org.freedesktop.login1.Session.SetBrightness` either. Grant the sandbox device access (for example `--device=all` on Flatpak) or keep the `screen_brightness` application brightness override on the Flutter side when the app runs sandboxed.
 
 ## Usage
 

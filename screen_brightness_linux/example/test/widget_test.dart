@@ -61,5 +61,18 @@ void main() {
 
     expect(find.text('Screen brightness example'), findsOneWidget);
   });
+
+  testWidgets('reports auto brightness as unsupported when the platform returns null',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.pump();
+
+    await tester.tap(find.text('Setting page'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Auto Brightness'), findsOneWidget);
+    expect(find.text('Not supported on this platform'), findsOneWidget);
+    expect(find.text('Can change system brightness'), findsOneWidget);
+  });
 }
 
