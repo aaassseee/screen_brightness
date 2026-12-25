@@ -57,27 +57,21 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         switch call.method {
         case "getSystemScreenBrightness":
             handleGetSystemScreenBrightnessMethodCall(result: result)
-            break;
 
         case "setSystemScreenBrightness":
             handleSetSystemScreenBrightnessMethodCall(call: call, result: result)
-            break;
 
         case "getApplicationScreenBrightness":
             handleGetApplicationScreenBrightnessMethodCall(result: result)
-            break;
             
         case "setApplicationScreenBrightness":
             handleSetApplicationScreenBrightnessMethodCall(call: call, result: result)
-            break;
             
         case "resetApplicationScreenBrightness":
             handleResetApplicationScreenBrightnessMethodCall(result: result)
-            break;
             
         case "hasApplicationScreenBrightnessChanged":
             handleHasApplicationScreenBrightnessChangedMethodCall(result: result)
-            break;
             
         case "isAutoReset":
             handleIsAutoResetMethodCall(result: result)
@@ -102,7 +96,6 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
 
         default:
             result(FlutterMethodNotImplemented)
-            break;
         }
     }
     
@@ -284,6 +277,7 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         methodChannel?.setMethodCallHandler(nil)
         applicationScreenBrightnessChangedEventChannel?.setStreamHandler(nil)
         systemScreenBrightnessChangedEventChannel?.setStreamHandler(nil)
+        autoBrightnessChangedEventChannel?.setStreamHandler(nil)
     }
     
     @discardableResult private func getIODisplayConnectServices(iterator: inout io_iterator_t) throws -> kern_return_t {
@@ -303,29 +297,30 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     
     private func getScreenBrightness() throws -> Float {
         var brightness: Float = 0.0
-        
-        var service: io_object_t = 1
         var iterator: io_iterator_t = 0
         try getIODisplayConnectServices(iterator: &iterator)
+        defer { IOObjectRelease(iterator) }
         
+        var service = IOIteratorNext(iterator)
         while service != 0 {
-            service = IOIteratorNext(iterator)
             IODisplayGetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, &brightness)
             IOObjectRelease(service)
+            service = IOIteratorNext(iterator)
         }
         
         return brightness
     }
     
     private func setScreenBrightness(targetBrightness: Float) throws {
-        var service: io_object_t = 1
         var iterator: io_iterator_t = 0
         try getIODisplayConnectServices(iterator: &iterator)
+        defer { IOObjectRelease(iterator) }
         
+        var service = IOIteratorNext(iterator)
         while service != 0 {
-            service = IOIteratorNext(iterator)
             IODisplaySetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, targetBrightness)
             IOObjectRelease(service)
+            service = IOIteratorNext(iterator)
         }
     }
 
@@ -350,7 +345,7 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
             return
         }
 
-        try! setScreenBrightness(targetBrightness: systemScreenBrightness)
+        try? setScreenBrightness(targetBrightness: systemScreenBrightness)
     }
 
     func onApplicationResume() {
@@ -358,6 +353,6 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
             return
         }
 
-        try! setScreenBrightness(targetBrightness: applicationScreenBrightness)
+        try? setScreenBrightness(targetBrightness: applicationScreenBrightness)
     }
 }

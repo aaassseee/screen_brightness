@@ -1,6 +1,7 @@
 #include "../include/screen_brightness_windows/screen_brightness_windows_plugin.h"
 
 #include <algorithm>
+#include <vector>
 
 #pragma comment(lib, "Dxva2.lib")
 
@@ -169,10 +170,10 @@ namespace screen_brightness
 		}
 
 		if (method_call.method_name() == "canChangeSystemBrightness")
-        {
-        	HandleCanChangeSystemBrightnessMethodCall(std::move(result));
-        	return;
-        }
+		{
+			HandleCanChangeSystemBrightnessMethodCall(std::move(result));
+			return;
+		}
 
 		result->NotImplemented();
 	}
@@ -481,24 +482,24 @@ namespace screen_brightness
 		HMONITOR monitor_handler = MonitorFromWindow(window_handler_, MONITOR_DEFAULTTOPRIMARY);
 		DWORD minimum_brightness_ = 0, brightness_ = 0, maximum_brightness_ = 0;
 
-		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor_handler, &physical_monitor_array_size))
+		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor_handler, &physical_monitor_array_size) ||
+			physical_monitor_array_size == 0)
 		{
 			throw std::exception("Problem getting numbers of monitor");
 		}
 
-		LPPHYSICAL_MONITOR physical_monitor = (LPPHYSICAL_MONITOR)malloc(physical_monitor_array_size * sizeof(PHYSICAL_MONITOR));
+		std::vector<PHYSICAL_MONITOR> physical_monitors(physical_monitor_array_size);
 
-		if (physical_monitor == NULL)
-		{
-			throw std::exception("No monitors");
-		}
-
-		if (!GetPhysicalMonitorsFromHMONITOR(monitor_handler, physical_monitor_array_size, physical_monitor))
+		if (!GetPhysicalMonitorsFromHMONITOR(monitor_handler, physical_monitor_array_size, physical_monitors.data()))
 		{
 			throw std::exception("Problem getting physical monitors");
 		}
 
-		if (!GetMonitorBrightness(physical_monitor->hPhysicalMonitor, &minimum_brightness_, &brightness_, &maximum_brightness_))
+		const BOOL success = GetMonitorBrightness(
+			physical_monitors[0].hPhysicalMonitor, &minimum_brightness_, &brightness_, &maximum_brightness_);
+		DestroyPhysicalMonitors(physical_monitor_array_size, physical_monitors.data());
+
+		if (!success)
 		{
 			throw std::exception("Problem getting monitor brightness");
 		}
@@ -506,10 +507,6 @@ namespace screen_brightness
 		minimum_screen_brightness = minimum_brightness_;
 		screen_brightness = brightness_;
 		maximum_screen_brightness = maximum_brightness_;
-
-		DestroyPhysicalMonitors(physical_monitor_array_size, physical_monitor);
-
-		free(physical_monitor);
 	}
 
 	void ScreenBrightnessWindowsPlugin::SetScreenBrightness(const long screen_brightness)
@@ -522,36 +519,31 @@ namespace screen_brightness
 		DWORD physical_monitor_array_size = 0;
 		HMONITOR monitor_handler = MonitorFromWindow(window_handler_, MONITOR_DEFAULTTOPRIMARY);
 
-		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor_handler, &physical_monitor_array_size))
+		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor_handler, &physical_monitor_array_size) ||
+			physical_monitor_array_size == 0)
 		{
 			throw std::exception("Problem getting numbers of monitor");
 		}
 
-		LPPHYSICAL_MONITOR physical_monitor = (LPPHYSICAL_MONITOR)malloc(physical_monitor_array_size * sizeof(PHYSICAL_MONITOR));
+		std::vector<PHYSICAL_MONITOR> physical_monitors(physical_monitor_array_size);
 
-		if (physical_monitor == NULL)
-		{
-			throw std::exception("No monitors");
-		}
-
-		if (!GetPhysicalMonitorsFromHMONITOR(monitor_handler, physical_monitor_array_size, physical_monitor))
+		if (!GetPhysicalMonitorsFromHMONITOR(monitor_handler, physical_monitor_array_size, physical_monitors.data()))
 		{
 			throw std::exception("Problem getting physical monitors");
 		}
 
-		if (!SetMonitorBrightness(physical_monitor->hPhysicalMonitor, screen_brightness))
+		const BOOL success = SetMonitorBrightness(physical_monitors[0].hPhysicalMonitor, screen_brightness);
+		DestroyPhysicalMonitors(physical_monitor_array_size, physical_monitors.data());
+
+		if (!success)
 		{
 			throw std::exception("Problem setting monitor brightness");
 		}
-
-		DestroyPhysicalMonitors(physical_monitor_array_size, physical_monitor);
-
-		free(physical_monitor);
 	}
 
 	double ScreenBrightnessWindowsPlugin::GetScreenBrightnessPercentage(const long screen_brightness) const
 	{
-		if (screen_brightness < 0)
+		if (screen_brightness < 0 || maximum_screen_brightness_ <= minimum_screen_brightness_)
 		{
 			return 0;
 		}

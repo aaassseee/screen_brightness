@@ -1,8 +1,3 @@
-// You have generated a new plugin project without
-// specifying the `--platforms` flag. A plugin project supports no platforms is generated.
-// To add platforms, run `flutter create -t plugin --platforms <platforms> .` under the same
-// directory. You can also find a detailed instruction on how to add platforms in the `pubspec.yaml` at https://flutter.dev/docs/development/packages-and-plugins/developing-packages#plugin-platforms.
-
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'method_channel_screen_brightness.dart';
@@ -64,7 +59,7 @@ abstract class ScreenBrightnessPlatform extends PlatformInterface {
   /// changes.
   Stream<double> get onSystemScreenBrightnessChanged {
     throw UnimplementedError(
-        'onApplicationBrightnessChanged has not been implemented.');
+        'onSystemScreenBrightnessChanged has not been implemented.');
   }
 
   /// Returns application screen brightness value.
@@ -108,7 +103,7 @@ abstract class ScreenBrightnessPlatform extends PlatformInterface {
   /// This stream is useful for user to listen to brightness changes.
   Stream<double> get onApplicationScreenBrightnessChanged {
     throw UnimplementedError(
-        'onApplicationBrightnessChanged has not been implemented.');
+        'onApplicationScreenBrightnessChanged has not been implemented.');
   }
 
   /// Returns boolean to identify application screen brightness has changed by

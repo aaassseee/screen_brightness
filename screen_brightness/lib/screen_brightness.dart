@@ -319,8 +319,7 @@ class ScreenBrightness {
   ///
   /// The stream emits on platforms that support the setting and never emits on
   /// the platforms that don't, so it is safe to listen to on every platform.
-  Stream<bool> get onAutoBrightnessChanged =>
-      _platform.onAutoBrightnessChanged;
+  Stream<bool> get onAutoBrightnessChanged => _platform.onAutoBrightnessChanged;
 
   /// Returns boolean to identify will animate when application screen brightness
   /// changed.

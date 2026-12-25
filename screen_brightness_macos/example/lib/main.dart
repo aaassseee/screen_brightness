@@ -47,9 +47,7 @@ class MyApp extends StatelessWidget {
           settings: settings,
         );
       },
-      navigatorObservers: [
-        routeObserver,
-      ],
+      navigatorObservers: [routeObserver],
     );
   }
 }
@@ -62,9 +60,7 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Screen brightness example'),
-      ),
+      appBar: AppBar(title: const Text('Screen brightness example')),
       body: Padding(
         padding: const EdgeInsets.all(8.0),
         child: Column(
@@ -80,7 +76,8 @@ class HomePage extends StatelessWidget {
 
                 return StreamBuilder<double>(
                   stream: ScreenBrightnessPlatform
-                      .instance.onApplicationScreenBrightnessChanged,
+                      .instance
+                      .onApplicationScreenBrightnessChanged,
                   builder: (context, snapshot) {
                     double changedApplicationBrightness = applicationBrightness;
                     if (snapshot.hasData) {
@@ -88,7 +85,8 @@ class HomePage extends StatelessWidget {
                     }
 
                     return Text(
-                        'Application brightness $changedApplicationBrightness');
+                      'Application brightness $changedApplicationBrightness',
+                    );
                   },
                 );
               },
@@ -127,8 +125,9 @@ class ControllerPage extends StatefulWidget {
 class _ControllerPageState extends State<ControllerPage> {
   Future<void> setSystemBrightness(double brightness) async {
     try {
-      await ScreenBrightnessPlatform.instance
-          .setSystemScreenBrightness(brightness);
+      await ScreenBrightnessPlatform.instance.setSystemScreenBrightness(
+        brightness,
+      );
     } catch (e) {
       debugPrint(e.toString());
       throw 'Failed to set system brightness';
@@ -137,8 +136,9 @@ class _ControllerPageState extends State<ControllerPage> {
 
   Future<void> setApplicationBrightness(double brightness) async {
     try {
-      await ScreenBrightnessPlatform.instance
-          .setApplicationScreenBrightness(brightness);
+      await ScreenBrightnessPlatform.instance.setApplicationScreenBrightness(
+        brightness,
+      );
     } catch (e) {
       debugPrint(e.toString());
       throw 'Failed to set application brightness';
@@ -158,9 +158,7 @@ class _ControllerPageState extends State<ControllerPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Controller'),
-      ),
+      appBar: AppBar(title: const Text('Controller')),
       body: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -173,26 +171,28 @@ class _ControllerPageState extends State<ControllerPage> {
               }
 
               return StreamBuilder<double>(
-                  stream: ScreenBrightnessPlatform
-                      .instance.onSystemScreenBrightnessChanged,
-                  builder: (context, snapshot) {
-                    double changedSystemBrightness = systemBrightness;
-                    if (snapshot.hasData) {
-                      changedSystemBrightness = snapshot.data!;
-                    }
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('System brightness: $changedSystemBrightness'),
-                        Slider.adaptive(
-                          value: changedSystemBrightness,
-                          onChanged: (value) {
-                            setSystemBrightness(value);
-                          },
-                        ),
-                      ],
-                    );
-                  });
+                stream: ScreenBrightnessPlatform
+                    .instance
+                    .onSystemScreenBrightnessChanged,
+                builder: (context, snapshot) {
+                  double changedSystemBrightness = systemBrightness;
+                  if (snapshot.hasData) {
+                    changedSystemBrightness = snapshot.data!;
+                  }
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('System brightness: $changedSystemBrightness'),
+                      Slider.adaptive(
+                        value: changedSystemBrightness,
+                        onChanged: (value) {
+                          setSystemBrightness(value);
+                        },
+                      ),
+                    ],
+                  );
+                },
+              );
             },
           ),
           FutureBuilder<double>(
@@ -205,7 +205,8 @@ class _ControllerPageState extends State<ControllerPage> {
 
               return StreamBuilder<double>(
                 stream: ScreenBrightnessPlatform
-                    .instance.onApplicationScreenBrightnessChanged,
+                    .instance
+                    .onApplicationScreenBrightnessChanged,
                 builder: (context, snapshot) {
                   double changedApplicationBrightness = applicationBrightness;
                   if (snapshot.hasData) {
@@ -217,14 +218,17 @@ class _ControllerPageState extends State<ControllerPage> {
                     children: [
                       FutureBuilder<bool>(
                         future: ScreenBrightnessPlatform
-                            .instance.hasApplicationScreenBrightnessChanged,
+                            .instance
+                            .hasApplicationScreenBrightnessChanged,
                         builder: (context, snapshot) {
                           return Text(
-                              'Application brightness has changed via plugin: ${snapshot.data}');
+                            'Application brightness has changed via plugin: ${snapshot.data}',
+                          );
                         },
                       ),
                       Text(
-                          'Application brightness: $changedApplicationBrightness'),
+                        'Application brightness: $changedApplicationBrightness',
+                      ),
                       Slider.adaptive(
                         value: changedApplicationBrightness,
                         onChanged: (value) {
@@ -298,9 +302,7 @@ class _RouteAwarePageState extends State<RouteAwarePage> with RouteAware {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Route aware'),
-      ),
+      appBar: AppBar(title: const Text('Route aware')),
       body: Center(
         child: ElevatedButton(
           onPressed: () => Navigator.of(context).pushNamed(BlankPage.routeName),
@@ -318,11 +320,7 @@ class BlankPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Blank'),
-      ),
-    );
+    return Scaffold(appBar: AppBar(title: const Text('Blank')));
   }
 }
 
@@ -352,6 +350,9 @@ class _SettingPageState extends State<SettingPage> {
 
   Future<void> getIsAutoResetSetting() async {
     final isAutoReset = await ScreenBrightnessPlatform.instance.isAutoReset;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.isAutoReset = isAutoReset;
     });
@@ -359,6 +360,9 @@ class _SettingPageState extends State<SettingPage> {
 
   Future<void> getIsAnimateSetting() async {
     final isAnimate = await ScreenBrightnessPlatform.instance.isAnimate;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.isAnimate = isAnimate;
     });
@@ -367,6 +371,9 @@ class _SettingPageState extends State<SettingPage> {
   Future<void> getCanChangeSystemBrightness() async {
     final canChangeSystemBrightness =
         await ScreenBrightnessPlatform.instance.canChangeSystemBrightness;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.canChangeSystemBrightness = canChangeSystemBrightness;
     });
@@ -375,6 +382,9 @@ class _SettingPageState extends State<SettingPage> {
   Future<void> getIsAutoBrightnessSetting() async {
     final isAutoBrightness =
         await ScreenBrightnessPlatform.instance.isAutoBrightness;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.isAutoBrightness = isAutoBrightness;
     });
@@ -383,9 +393,7 @@ class _SettingPageState extends State<SettingPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Setting'),
-      ),
+      appBar: AppBar(title: const Text('Setting')),
       body: ListView(
         children: [
           ListTile(

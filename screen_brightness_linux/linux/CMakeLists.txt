@@ -58,22 +58,9 @@ set(screen_brightness_linux_bundled_libraries
 )
 
 # === Tests ===
-# The brightness value mapping and the backlight device scoring are unit tested
-# without the Flutter engine, so the test binary only needs gio and x11/xrandr.
-# The tests are opt in, for example from the example app directory:
-#
-#   flutter build linux --debug                 # generates the CMake build
-#   cmake -DSCREEN_BRIGHTNESS_LINUX_BUILD_TESTS=ON build/linux/x64/debug
-#   cmake --build build/linux/x64/debug --target screen_brightness_linux_test
-#   (cd build/linux/x64/debug/plugins/screen_brightness_linux && ctest --output-on-failure)
-#
-# `ctest --test-dir` is avoided on purpose: it needs CMake 3.20 while this file
-# still supports 3.10.
-#
-# `bash tools/run_backend_tests.sh` builds and runs the same tests without CMake,
-# which is what the CI job uses. The release configuration is not built here
-# because the plugin target already compiles these sources with -O3 -DNDEBUG in a
-# release build of the example.
+# Opt-in unit tests for brightness_backend (no Flutter engine required).
+# Run via `bash tools/run_backend_tests.sh` or configure with
+# `-DSCREEN_BRIGHTNESS_LINUX_BUILD_TESTS=ON` and run `ctest`.
 option(SCREEN_BRIGHTNESS_LINUX_BUILD_TESTS
        "Build the screen_brightness_linux unit tests" OFF)
 

@@ -13,11 +13,8 @@
   (G_TYPE_CHECK_INSTANCE_CAST((obj), screen_brightness_linux_plugin_get_type(), \
                               ScreenBrightnessLinuxPlugin))
 
-// NOTE: g_object_new() allocates the instance with zeroed memory and never runs
-// a C++ constructor, so default member initializers are *not* applied. Every
-// field that needs a non-zero default (the -1 brightness sentinels and the
-// is_auto_reset/is_animate defaults) is initialised in
-// screen_brightness_linux_plugin_init() below.
+// g_object_new() zeroes the instance and does not run C++ member initializers;
+// non-zero defaults are set in screen_brightness_linux_plugin_init().
 struct _ScreenBrightnessLinuxPlugin {
     GObject parent_instance;
 
@@ -207,15 +204,10 @@ static gboolean screen_brightness_linux_plugin_get_brightness(double &minimum_br
     return found;
 }
 
-// Writes a normalised brightness and reports whether a backend applied it.
-// WriteBrightness() reports failures through its return value instead of
-// throwing, so callers have to check the result rather than wrap the call in a
-// try/catch (a C++ exception never reaches here).
 static gboolean screen_brightness_linux_plugin_set_brightness(double brightness) {
     return screen_brightness_linux::WriteBrightness(brightness) ? TRUE : FALSE;
 }
 
-// Maps a raw brightness value into 0.0 - 1.0, clamped into the supported range.
 static double screen_brightness_linux_plugin_brightness_percentage(double minimum_brightness,
                                                                   double maximum_brightness,
                                                                   double brightness) {
@@ -223,10 +215,6 @@ static double screen_brightness_linux_plugin_brightness_percentage(double minimu
                                                          brightness);
 }
 
-// Clamps a brightness value received from Dart. The `ScreenBrightness` facade
-// already clamps, but `ScreenBrightnessPlatform` can also be used directly.
-// Both callers reject NaN with `-2` before calling this, the NaN branch is only
-// kept as defence in depth so a future caller cannot turn the screen down.
 static double screen_brightness_linux_plugin_clamp_brightness(double brightness) {
     if (std::isnan(brightness)) {
         return 0;
@@ -234,11 +222,6 @@ static double screen_brightness_linux_plugin_clamp_brightness(double brightness)
     return std::min(std::max(brightness, 0.0), 1.0);
 }
 
-// Brightness events are only sent while the Dart side is listening, matching
-// fl_event_channel_send()'s contract ("Events should only be sent once the
-// channel is being listened to"). The call is a C API that reports failures
-// through its return value and GError, so the result is checked instead of
-// wrapping it in a try/catch that can never run.
 static void
 screen_brightness_linux_plugin_handle_system_screen_brightness_changed(ScreenBrightnessLinuxPlugin *self,
                                                                        double brightness) {
@@ -375,11 +358,6 @@ screen_brightness_linux_plugin_handle_get_system_screen_brightness_method_call(S
         return;
     }
 
-    // The response value is owned by the caller: fl_value_new_*() returns a new
-    // reference that fl_method_call_respond_success() borrows, so it is held by
-    // a g_autoptr here instead of being passed inline (which would leak it).
-    // The function's return value is ignored on purpose - there is nothing
-    // sensible to do when the reply cannot be delivered.
     g_autoptr(FlValue) result = fl_value_new_float(self->system_brightness_);
     fl_method_call_respond_success(method_call, result, nullptr);
 }
@@ -602,8 +580,7 @@ static void screen_brightness_linux_plugin_handle_auto_brightness_changed(Screen
 
 static void screen_brightness_linux_plugin_handle_is_auto_brightness_method_call(
         ScreenBrightnessLinuxPlugin *self, FlMethodCall *method_call) {
-    // A null result means "this desktop cannot report the setting", the same
-    // value the Windows, macOS, iOS and OHOS implementations return.
+    // null indicates the desktop does not expose this setting.
     g_autoptr(FlValue) result = nullptr;
 
     if (self->auto_brightness != nullptr && self->auto_brightness->IsSupported()) {
@@ -724,8 +701,6 @@ static void screen_brightness_linux_plugin_class_init(ScreenBrightnessLinuxPlugi
 }
 
 static void screen_brightness_linux_plugin_init(ScreenBrightnessLinuxPlugin *self) {
-    // g_object_new() zeroes the instance, so the defaults that every other
-    // platform uses have to be applied here instead of in the struct.
     self->system_brightness_ = -1;
     self->application_brightness_ = -1;
     self->is_auto_reset_ = TRUE;
@@ -742,9 +717,6 @@ void screen_brightness_linux_plugin_register_with_registrar(FlPluginRegistrar *r
     ScreenBrightnessLinuxPlugin *self = SCREEN_BRIGHTNESS_LINUX_PLUGIN(
             g_object_new(screen_brightness_linux_plugin_get_type(), nullptr));
 
-    // Initialise the system brightness from the current hardware value. When no
-    // backend can report it the -1 sentinel from _init() is kept, so
-    // getSystemScreenBrightness answers with the documented -11 error.
     double minimum_brightness = -1;
     double maximum_brightness = -1;
     double current_brightness = -1;
@@ -754,8 +726,6 @@ void screen_brightness_linux_plugin_register_with_registrar(FlPluginRegistrar *r
                 minimum_brightness, maximum_brightness, current_brightness);
     }
 
-    // Automatic/adaptive brightness is reported through the desktop settings
-    // when they are available (GNOME), otherwise it is reported as unknown.
     self->auto_brightness = new screen_brightness_linux::AutoBrightness();
     self->auto_brightness->SetOnChanged([self](bool is_auto_brightness) {
         screen_brightness_linux_plugin_handle_auto_brightness_changed(self,

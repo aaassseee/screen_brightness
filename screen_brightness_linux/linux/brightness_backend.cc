@@ -55,9 +55,6 @@ namespace {
 
 constexpr char kBacklightSysfsRoot[] = "/sys/class/backlight";
 
-// A backlight device discovered through sysfs. Only the values that cannot
-// change while the process runs are stored here; the current brightness is read
-// by ReadSysfsCurrent().
 struct SysfsBacklight {
   gchar* name = nullptr;
   double maximum = 0;
@@ -152,20 +149,8 @@ bool DiscoverSysfsBacklight(SysfsBacklight& backlight) {
   return true;
 }
 
-// Sysfs backlight devices do not change while the plugin runs, so the device
-// that was discovered once is cached to keep the live brightness poll cheap:
-// the scan opens /sys/class/backlight and reads up to four attribute files per
-// device, which otherwise happens once per poll tick.
-//
-// A failed *read* invalidates the cache so a hot-plugged device is picked up
-// again. A failed *write* deliberately does not: the common failure is a
-// permission error (EACCES) rather than a missing device, and rescanning on every
-// write would be wasted work. A device that disappeared is therefore dropped by
-// the next read, which the poll performs once per second while a stream is
-// listened to.
-//
-// Every caller runs on the GTK main thread (method calls, event channel
-// handlers and the brightness poll timeout), so no locking is required.
+// Cache the discovered sysfs device on the GTK main thread so the 1 Hz poll
+// avoids rescanning /sys/class/backlight. Invalidated on failed reads.
 struct SysfsBacklightCache {
   gchar* name = nullptr;
   double maximum = 0;
@@ -185,9 +170,6 @@ void InvalidateSysfsBacklightCache() {
   cache.valid = false;
 }
 
-// Resolves the sysfs device name and its maximum raw value, discovering the
-// device on first use. The current brightness is deliberately not read here, so
-// a caller can poll the cached device with a single file read.
 bool ResolveSysfsBacklight(gchar** name, double* maximum) {
   SysfsBacklightCache& cache = GetSysfsBacklightCache();
   if (!cache.valid) {
@@ -209,8 +191,6 @@ bool ResolveSysfsBacklight(gchar** name, double* maximum) {
   return true;
 }
 
-// Reads the current raw brightness of a resolved sysfs device, falling back to
-// actual_brightness for drivers that only expose that file.
 bool ReadSysfsCurrent(const gchar* name, double& current) {
   if (name == nullptr) {
     return false;
@@ -315,14 +295,8 @@ bool WriteLogindBrightness(const gchar* name, double maximum, double percentage)
   return applied;
 }
 
-// Xlib delivers asynchronous errors through a process wide error handler and
-// the default handler prints the error and calls exit(1), which would take the
-// whole Flutter application down when the X server rejects a request (for
-// example a BadValue for an out of range Backlight property). Capture the error
-// for the duration of a call and restore the previous handler afterwards.
-//
-// Replacing the process wide handler is safe here because every X11 call in this
-// backend runs on the GTK main thread and the scopes never nest.
+// Capture Xlib errors instead of letting the default handler call exit(1).
+// All X11 calls run on the GTK main thread and never nest.
 bool g_x11_error_occurred = false;
 
 int HandleX11Error(Display* display, XErrorEvent* event) {
@@ -362,9 +336,7 @@ bool FindX11Backlight(Display* display, XRRScreenResources* resources,
     }
 
     bool valid = false;
-    // Only a ranged property describes a min/max pair. For a non-ranged
-    // property values[0] and values[1] are just the first two allowed values,
-    // so they must not be mistaken for the range.
+    // Only ranged properties describe a [min, max] pair.
     if (info->range && info->num_values >= 2 && info->values[1] > info->values[0]) {
       minimum = info->values[0];
       maximum = info->values[1];
@@ -413,8 +385,7 @@ bool ReadX11Brightness(double& minimum, double& maximum, double& current) {
         display, output, backlight, 0, 4, False, False, AnyPropertyType,
         &actual_type, &actual_format, &items, &bytes_after, &property);
     if (property != nullptr) {
-      // Xlib returns 32 bit properties as an array of longs, other formats
-      // cannot be interpreted as a brightness value.
+      // Xlib returns 32-bit properties as an array of longs.
       if (status == Success && items > 0 && actual_format == 32) {
         current = static_cast<double>(*reinterpret_cast<long*>(property));
         found = !error_handler.error_occurred();
@@ -459,10 +430,6 @@ bool WriteX11Brightness(double percentage) {
         value < kMinimumBacklightValue) {
       value = kMinimumBacklightValue;
     }
-    // XRRChangeOutputProperty() returns void, so only an asynchronous error can
-    // tell that the X server rejected the value (for example a BadValue for an
-    // out of range write). Report the write as failed in that case so the logind
-    // fallback still runs instead of reporting a write that never happened.
     XRRChangeOutputProperty(display, output, backlight, XA_INTEGER, 32,
                             PropModeReplace,
                             reinterpret_cast<unsigned char*>(&value), 1);
@@ -475,31 +442,18 @@ bool WriteX11Brightness(double percentage) {
   return written;
 }
 
-// canChangeSystemBrightness() can be called from UI code on every frame, and
-// answering it may open an X display and query the system bus, so the answer is
-// memoized. A brightness write records its outcome here as well, so this value and
-// WriteBrightness() tell the same story in both directions.
-//
-// Like the sysfs device cache, this state is only touched from the GTK main
-// thread (method channel handlers), so no synchronization is needed.
-//
-// The lifetime is long enough to absorb a burst of calls from UI code and short
-// enough that a newly granted permission is picked up almost immediately.
+// Memoize CanChangeBrightness() on the GTK main thread to avoid repeated X11
+// and D-Bus probes on every call.
 constexpr gint64 kCanChangeBrightnessCacheLifetime = 2 * G_USEC_PER_SEC;
 
 bool g_can_change_brightness = false;
 gint64 g_can_change_brightness_expires_at = 0;
 
-// Makes the next CanChangeBrightness() call re-run the probe.
 void InvalidateCanChangeBrightnessCache() {
   g_can_change_brightness = false;
   g_can_change_brightness_expires_at = 0;
 }
 
-// Keeps the memoized answer in sync with what a write just learned: a successful
-// write is proof that a backend works, while a failed write only contradicts a
-// cached "yes" (a cached "no" should not be re-probed on every failed attempt,
-// which would defeat the memoization on machines without a usable backend).
 void RecordCanChangeBrightnessOutcome(bool applied) {
   if (applied) {
     g_can_change_brightness = true;
@@ -537,10 +491,7 @@ bool ProbeCanChangeBrightness() {
     return true;
   }
 
-  // logind can change the brightness even when sysfs is not writable directly,
-  // but it needs a backlight class device to hand to SetBrightness. A reachable
-  // system bus alone is not enough: a desktop machine with an external monitor
-  // has no backlight device at all and every write would fail.
+  // logind SetBrightness requires a sysfs backlight device.
   if (!has_sysfs) {
     return false;
   }
@@ -590,14 +541,10 @@ bool ReadBrightness(double& minimum, double& maximum, double& current,
 }
 
 bool WriteBrightness(double percentage) {
-  // NaN cannot be ordered against the supported range, so it is rejected instead
-  // of being mapped to 0 by BrightnessValue() (which would turn the screen down).
   if (std::isnan(percentage)) {
     return false;
   }
 
-  // The 0.0 - 1.0 clamp lives in BrightnessValue() so the conversion has a single
-  // source of truth.
   gchar* name = nullptr;
   double maximum = 0;
   const bool has_sysfs = ResolveSysfsBacklight(&name, &maximum);
@@ -611,7 +558,6 @@ bool WriteBrightness(double percentage) {
     applied = true;
   }
 
-  // Keep canChangeSystemBrightness() in sync with what the write just learned.
   RecordCanChangeBrightnessOutcome(applied);
 
   g_free(name);

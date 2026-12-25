@@ -270,7 +270,7 @@ void main() {
       expect(await methodChannelScreenBrightness.system, systemBrightness);
     });
 
-    test('on application screen brightness changed', () async {
+    test('on application brightness changed (legacy alias)', () async {
       final result = await methodChannelScreenBrightness
           .onApplicationBrightnessChanged.first;
       expect(result, 0.2);
@@ -278,7 +278,7 @@ void main() {
 
     test('on application screen brightness changed', () async {
       final result = await methodChannelScreenBrightness
-          .onApplicationBrightnessChanged.first;
+          .onApplicationScreenBrightnessChanged.first;
       expect(result, 0.2);
     });
 

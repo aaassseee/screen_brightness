@@ -227,25 +227,18 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             return
         }
 
-        var brightness: Float?
-        // get current window attribute brightness
         val layoutParams: WindowManager.LayoutParams = activity.window.attributes
-        brightness = layoutParams.screenBrightness
-        // check brightness changed
-        if (brightness.sign != -1.0f) {
-            // return changed brightness
-            result.success(brightness)
+        val windowBrightness = layoutParams.screenBrightness
+        if (windowBrightness.sign != -1.0f) {
+            result.success(windowBrightness)
             return
         }
 
-        // get system setting brightness
         try {
-            brightness = getSystemScreenBrightness(activity.applicationContext)
-            result.success(brightness)
+            result.success(getSystemScreenBrightness(activity.applicationContext))
         } catch (e: Settings.SettingNotFoundException) {
             e.printStackTrace()
             result.error("-11", "Could not found application screen brightness", null)
-            return
         }
     }
 
@@ -417,6 +410,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context?.contentResolver?.unregisterContentObserver(contextObserver)
         context?.contentResolver?.unregisterContentObserver(autoBrightnessObserver)
+        context = null
         methodChannel.setMethodCallHandler(null)
         systemScreenBrightnessChangedEventChannel.setStreamHandler(null)
         systemScreenBrightnessChangedStreamHandler = null

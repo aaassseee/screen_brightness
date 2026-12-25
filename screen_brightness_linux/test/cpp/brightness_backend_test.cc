@@ -1,18 +1,6 @@
-// Unit tests for the device independent helpers of the Linux brightness
-// backend.
-//
-// The sysfs/X11/logind backends themselves talk to the running machine, so only
-// the value mapping and the device scoring are covered here. Those are the parts
-// that decide which backlight device is used, what raw value is written to it
-// and what value Dart receives.
-//
-// Built and executed by screen_brightness_linux/tools/run_backend_tests.sh, which
-// .github/workflows/screen_brightness.yml calls, and by the opt in CMake target
-// screen_brightness_linux_test. Both compile with -Wall -Wextra -Werror.
-//
-// Keep comment lines here free of trailing backslashes: gcc treats a backslash at
-// the end of a "//" line as a line continuation and reports "multi-line comment"
-// (-Wcomment), which is fatal under -Werror.
+// Unit tests for the device-independent helpers in brightness_backend.
+// Run with `bash screen_brightness_linux/tools/run_backend_tests.sh` or the
+// opt-in CMake target `screen_brightness_linux_test`.
 
 #include <cmath>
 #include <cstdio>

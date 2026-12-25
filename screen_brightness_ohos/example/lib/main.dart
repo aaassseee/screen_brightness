@@ -352,6 +352,9 @@ class _SettingPageState extends State<SettingPage> {
 
   Future<void> getIsAutoResetSetting() async {
     final isAutoReset = await ScreenBrightnessPlatform.instance.isAutoReset;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.isAutoReset = isAutoReset;
     });
@@ -359,6 +362,9 @@ class _SettingPageState extends State<SettingPage> {
 
   Future<void> getIsAnimateSetting() async {
     final isAnimate = await ScreenBrightnessPlatform.instance.isAnimate;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.isAnimate = isAnimate;
     });
@@ -367,6 +373,9 @@ class _SettingPageState extends State<SettingPage> {
   Future<void> getCanChangeSystemBrightness() async {
     final canChangeSystemBrightness =
         await ScreenBrightnessPlatform.instance.canChangeSystemBrightness;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.canChangeSystemBrightness = canChangeSystemBrightness;
     });
@@ -375,6 +384,9 @@ class _SettingPageState extends State<SettingPage> {
   Future<void> getIsAutoBrightnessSetting() async {
     final isAutoBrightness =
         await ScreenBrightnessPlatform.instance.isAutoBrightness;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.isAutoBrightness = isAutoBrightness;
     });

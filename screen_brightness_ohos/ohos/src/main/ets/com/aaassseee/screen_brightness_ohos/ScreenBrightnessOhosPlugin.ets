@@ -117,8 +117,11 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
 
   onDetachedFromEngine(binding: FlutterPluginBinding): void {
     this.methodChannel?.setMethodCallHandler(null);
+    this.systemScreenBrightnessChangedEventChannel?.setStreamHandler(null);
     this.systemScreenBrightnessChangedStreamHandler = null;
+    this.applicationScreenBrightnessChangedEventChannel?.setStreamHandler(null);
     this.applicationScreenBrightnessChangedStreamHandler = null;
+    this.autoBrightnessChangedEventChannel?.setStreamHandler(null);
     this.autoBrightnessChangedStreamHandler = null;
   }
 

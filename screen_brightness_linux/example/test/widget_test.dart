@@ -15,11 +15,14 @@ void main() {
 
   const methodChannel = MethodChannel('github.com/aaassseee/screen_brightness');
   const systemChannel = MethodChannel(
-      'github.com/aaassseee/screen_brightness/system_brightness_changed');
+    'github.com/aaassseee/screen_brightness/system_brightness_changed',
+  );
   const applicationChannel = MethodChannel(
-      'github.com/aaassseee/screen_brightness/application_brightness_changed');
+    'github.com/aaassseee/screen_brightness/application_brightness_changed',
+  );
   const autoChannel = MethodChannel(
-      'github.com/aaassseee/screen_brightness/auto_brightness_changed');
+    'github.com/aaassseee/screen_brightness/auto_brightness_changed',
+  );
 
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -62,17 +65,18 @@ void main() {
     expect(find.text('Screen brightness example'), findsOneWidget);
   });
 
-  testWidgets('reports auto brightness as unsupported when the platform returns null',
-      (WidgetTester tester) async {
-    await tester.pumpWidget(const MyApp());
-    await tester.pump();
+  testWidgets(
+    'reports auto brightness as unsupported when the platform returns null',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(const MyApp());
+      await tester.pump();
 
-    await tester.tap(find.text('Setting page'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Setting page'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Auto Brightness'), findsOneWidget);
-    expect(find.text('Not supported on this platform'), findsOneWidget);
-    expect(find.text('Can change system brightness'), findsOneWidget);
-  });
+      expect(find.text('Auto Brightness'), findsOneWidget);
+      expect(find.text('Not supported on this platform'), findsOneWidget);
+      expect(find.text('Can change system brightness'), findsOneWidget);
+    },
+  );
 }
-
