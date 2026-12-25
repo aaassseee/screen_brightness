@@ -19,7 +19,11 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 package_dir="$(dirname "$script_dir")"
 build_dir="${TMPDIR:-/tmp}/screen_brightness_linux_tests"
 
-compiler="${CXX:-g++}"
+# $CXX may contain flags (for example "ccache g++"), so it is expanded as a
+# command and the first word is the one that gets validated.
+# shellcheck disable=SC2086
+set -- ${CXX:-g++}
+compiler="$1"
 
 if ! command -v pkg-config >/dev/null 2>&1; then
   echo "pkg-config is required (install pkg-config, libglib2.0-dev, libx11-dev and libxrandr-dev)" >&2
@@ -35,7 +39,7 @@ mkdir -p "$build_dir"
 
 # Word splitting of the pkg-config output is intentional.
 # shellcheck disable=SC2046
-"$compiler" -std=c++14 -Wall -Wextra -Werror \
+"$@" -std=c++14 -Wall -Wextra -Werror \
   -I "$package_dir/linux" \
   "$package_dir/test/cpp/brightness_backend_test.cc" \
   "$package_dir/linux/brightness_backend.cc" \

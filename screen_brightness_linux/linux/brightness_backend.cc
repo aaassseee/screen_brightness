@@ -43,7 +43,7 @@ double BrightnessPercentage(double minimum, double maximum, double current) {
 long BrightnessValue(double percentage, double minimum, double maximum) {
   if (!std::isfinite(minimum) || !std::isfinite(maximum) ||
       maximum <= minimum) {
-    return static_cast<long>(minimum);
+    return std::isfinite(minimum) ? static_cast<long>(minimum) : 0;
   }
 
   const double clamped =
@@ -77,7 +77,8 @@ bool ReadDoubleFromFile(const gchar* path, double& value) {
 
   gchar* end = nullptr;
   const double parsed = g_ascii_strtod(contents, &end);
-  const bool parsed_ok = end != nullptr && end != contents;
+  const bool parsed_ok =
+      end != nullptr && end != contents && *end == '\0' && std::isfinite(parsed);
   g_free(contents);
   if (!parsed_ok) {
     return false;
@@ -118,7 +119,8 @@ bool DiscoverSysfsBacklight(SysfsBacklight& backlight) {
         g_build_filename(device_directory, "max_brightness", nullptr);
     double maximum = 0;
     const bool has_maximum =
-        ReadDoubleFromFile(maximum_path, maximum) && maximum > 0;
+        ReadDoubleFromFile(maximum_path, maximum) &&
+        maximum >= kMinimumBacklightValue;
     g_free(maximum_path);
 
     if (has_maximum) {
@@ -241,16 +243,21 @@ bool WriteTextToFile(const gchar* path, const gchar* text) {
   return written >= 0 && static_cast<size_t>(written) == length;
 }
 
+// Floors sysfs/logind raw values at kMinimumBacklightValue so writing 0 does
+// not turn the panel completely off.
+long FlooredBrightnessValue(double percentage, double maximum) {
+  return std::min(
+      std::max(BrightnessValue(percentage, 0, maximum), kMinimumBacklightValue),
+      static_cast<long>(std::lround(maximum)));
+}
+
 bool WriteSysfsBrightness(const gchar* name, double maximum, double percentage) {
-  if (name == nullptr || maximum <= 0) {
+  if (name == nullptr || !std::isfinite(maximum) ||
+      maximum < kMinimumBacklightValue) {
     return false;
   }
 
-  // Floor the value: 0 turns many panels fully off, which would leave the user
-  // with a black screen and no way to raise the brightness again.
-  const long value = std::min(
-      std::max(BrightnessValue(percentage, 0, maximum), kMinimumBacklightValue),
-      static_cast<long>(std::lround(maximum)));
+  const long value = FlooredBrightnessValue(percentage, maximum);
   gchar* path = g_build_filename(kBacklightSysfsRoot, name, "brightness", nullptr);
   gchar* text = g_strdup_printf("%ld\n", value);
   const bool written = WriteTextToFile(path, text);
@@ -260,7 +267,8 @@ bool WriteSysfsBrightness(const gchar* name, double maximum, double percentage) 
 }
 
 bool WriteLogindBrightness(const gchar* name, double maximum, double percentage) {
-  if (name == nullptr || maximum <= 0) {
+  if (name == nullptr || !std::isfinite(maximum) ||
+      maximum < kMinimumBacklightValue) {
     return false;
   }
 
@@ -273,10 +281,8 @@ bool WriteLogindBrightness(const gchar* name, double maximum, double percentage)
     return false;
   }
 
-  const guint32 brightness_value = static_cast<guint32>(
-      std::min(std::max(BrightnessValue(percentage, 0, maximum),
-                        kMinimumBacklightValue),
-               static_cast<long>(std::lround(maximum))));
+  const guint32 brightness_value =
+      static_cast<guint32>(FlooredBrightnessValue(percentage, maximum));
 
   g_autoptr(GVariant) session = g_dbus_connection_call_sync(
       connection, "org.freedesktop.login1", "/org/freedesktop/login1",
@@ -389,7 +395,7 @@ bool ReadX11Brightness(double& minimum, double& maximum, double& current) {
   }
 
   XRRScreenResources* resources =
-      XRRGetScreenResourcesCurrent(display, RootWindow(display, 0));
+      XRRGetScreenResourcesCurrent(display, DefaultRootWindow(display));
   if (resources == nullptr) {
     XCloseDisplay(display);
     return false;
@@ -403,13 +409,13 @@ bool ReadX11Brightness(double& minimum, double& maximum, double& current) {
     unsigned long items = 0;
     unsigned long bytes_after = 0;
     unsigned char* property = nullptr;
-    XRRGetOutputProperty(display, output, backlight, 0, 4, False, False,
-                         AnyPropertyType, &actual_type, &actual_format, &items,
-                         &bytes_after, &property);
+    const int status = XRRGetOutputProperty(
+        display, output, backlight, 0, 4, False, False, AnyPropertyType,
+        &actual_type, &actual_format, &items, &bytes_after, &property);
     if (property != nullptr) {
       // Xlib returns 32 bit properties as an array of longs, other formats
       // cannot be interpreted as a brightness value.
-      if (items > 0 && actual_format == 32) {
+      if (status == Success && items > 0 && actual_format == 32) {
         current = static_cast<double>(*reinterpret_cast<long*>(property));
         found = !error_handler.error_occurred();
       }
@@ -437,7 +443,7 @@ bool WriteX11Brightness(double percentage) {
   }
 
   XRRScreenResources* resources =
-      XRRGetScreenResourcesCurrent(display, RootWindow(display, 0));
+      XRRGetScreenResourcesCurrent(display, DefaultRootWindow(display));
   if (resources == nullptr) {
     XCloseDisplay(display);
     return false;
@@ -449,6 +455,10 @@ bool WriteX11Brightness(double percentage) {
   double maximum = 0;
   if (FindX11Backlight(display, resources, backlight, output, minimum, maximum)) {
     long value = BrightnessValue(percentage, minimum, maximum);
+    if (minimum == 0 && maximum >= kMinimumBacklightValue &&
+        value < kMinimumBacklightValue) {
+      value = kMinimumBacklightValue;
+    }
     // XRRChangeOutputProperty() returns void, so only an asynchronous error can
     // tell that the X server rejected the value (for example a BadValue for an
     // out of range write). Report the write as failed in that case so the logind
@@ -467,17 +477,40 @@ bool WriteX11Brightness(double percentage) {
 
 // canChangeSystemBrightness() can be called from UI code on every frame, and
 // answering it may open an X display and query the system bus, so the answer is
-// memoized. The cache is invalidated when a write proves it wrong, so this value
-// and WriteBrightness() always tell the same story.
+// memoized. A brightness write records its outcome here as well, so this value and
+// WriteBrightness() tell the same story in both directions.
 //
 // Like the sysfs device cache, this state is only touched from the GTK main
 // thread (method channel handlers), so no synchronization is needed.
+//
+// The lifetime is long enough to absorb a burst of calls from UI code and short
+// enough that a newly granted permission is picked up almost immediately.
+constexpr gint64 kCanChangeBrightnessCacheLifetime = 2 * G_USEC_PER_SEC;
+
 bool g_can_change_brightness = false;
 gint64 g_can_change_brightness_expires_at = 0;
 
 // Makes the next CanChangeBrightness() call re-run the probe.
 void InvalidateCanChangeBrightnessCache() {
+  g_can_change_brightness = false;
   g_can_change_brightness_expires_at = 0;
+}
+
+// Keeps the memoized answer in sync with what a write just learned: a successful
+// write is proof that a backend works, while a failed write only contradicts a
+// cached "yes" (a cached "no" should not be re-probed on every failed attempt,
+// which would defeat the memoization on machines without a usable backend).
+void RecordCanChangeBrightnessOutcome(bool applied) {
+  if (applied) {
+    g_can_change_brightness = true;
+    g_can_change_brightness_expires_at =
+        g_get_monotonic_time() + kCanChangeBrightnessCacheLifetime;
+    return;
+  }
+
+  if (g_can_change_brightness) {
+    InvalidateCanChangeBrightnessCache();
+  }
 }
 
 bool ProbeCanChangeBrightness() {
@@ -578,28 +611,21 @@ bool WriteBrightness(double percentage) {
     applied = true;
   }
 
-  if (!applied) {
-    // No backend could apply the value, so a memoized canChangeSystemBrightness
-    // answer is stale: let the next call re-evaluate it.
-    InvalidateCanChangeBrightnessCache();
-  }
+  // Keep canChangeSystemBrightness() in sync with what the write just learned.
+  RecordCanChangeBrightnessOutcome(applied);
 
   g_free(name);
   return applied;
 }
 
 bool CanChangeBrightness() {
-  // Long enough to absorb a burst of calls from UI code, short enough that a newly
-  // granted permission is picked up almost immediately.
-  constexpr gint64 kCacheLifetimeMicroseconds = 2 * G_USEC_PER_SEC;
-
   const gint64 now = g_get_monotonic_time();
   if (now < g_can_change_brightness_expires_at) {
     return g_can_change_brightness;
   }
 
   g_can_change_brightness = ProbeCanChangeBrightness();
-  g_can_change_brightness_expires_at = now + kCacheLifetimeMicroseconds;
+  g_can_change_brightness_expires_at = now + kCanChangeBrightnessCacheLifetime;
   return g_can_change_brightness;
 }
 

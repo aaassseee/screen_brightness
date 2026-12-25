@@ -6,14 +6,13 @@
 // that decide which backlight device is used, what raw value is written to it
 // and what value Dart receives.
 //
-// Built and executed by .github/workflows/screen_brightness.yml:
+// Built and executed by screen_brightness_linux/tools/run_backend_tests.sh, which
+// .github/workflows/screen_brightness.yml calls, and by the opt in CMake target
+// screen_brightness_linux_test. Both compile with -Wall -Wextra -Werror.
 //
-//   g++ -std=c++14 -Wall -Werror \
-//       -I screen_brightness_linux/linux \
-//       screen_brightness_linux/test/cpp/brightness_backend_test.cc \
-//       screen_brightness_linux/linux/brightness_backend.cc \
-//       $(pkg-config --cflags --libs gio-2.0 glib-2.0 x11 xrandr) \
-//       -o brightness_backend_test
+// Keep comment lines here free of trailing backslashes: gcc treats a backslash at
+// the end of a "//" line as a line continuation and reports "multi-line comment"
+// (-Wcomment), which is fatal under -Werror.
 
 #include <cmath>
 #include <cstdio>
@@ -77,10 +76,13 @@ int main() {
   EXPECT_DOUBLE(BrightnessPercentage(0, 100, 100), 1.0);
   EXPECT_DOUBLE(BrightnessPercentage(10, 110, 60), 0.5);
 
-  // Out of range values are clamped instead of reaching Dart as a RangeError.
+  // Out of range and non-finite values are clamped instead of reaching Dart as
+  // a RangeError.
   EXPECT_DOUBLE(BrightnessPercentage(0, 100, 200), 1.0);
   EXPECT_DOUBLE(BrightnessPercentage(0, 100, -20), 0.0);
   EXPECT_DOUBLE(BrightnessPercentage(0, 100, NAN), 0.0);
+  EXPECT_DOUBLE(BrightnessPercentage(0, 100, INFINITY), 0.0);
+  EXPECT_DOUBLE(BrightnessPercentage(NAN, 100, 50), 0.0);
 
   // A stale or empty XRandR range must not divide by zero.
   EXPECT_DOUBLE(BrightnessPercentage(100, 100, 100), 0.0);
@@ -95,6 +97,9 @@ int main() {
   EXPECT_LONG(BrightnessValue(2.0, 0, 100), 100);
   EXPECT_LONG(BrightnessValue(NAN, 0, 100), 0);
   EXPECT_LONG(BrightnessValue(0.5, 0, 0), 0);
+  EXPECT_LONG(BrightnessValue(0.5, NAN, 100), 0);
+  EXPECT_LONG(BrightnessValue(0.5, INFINITY, 100), 0);
+  EXPECT_LONG(BrightnessValue(0.5, 100, 50), 100);
 
   // Round trip: the value the plugin caches is what it wrote to the device.
   EXPECT_DOUBLE(BrightnessPercentage(0, 100, BrightnessValue(0.37, 0, 100)), 0.37);

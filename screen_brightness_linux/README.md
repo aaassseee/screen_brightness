@@ -37,7 +37,9 @@ The brightness value mapping and the backlight device scoring live in `linux/bri
 bash tools/run_backend_tests.sh
 
 # or through the CMake build that the example already generates.
-# These commands are relative to screen_brightness_linux/example:
+# These commands are relative to screen_brightness_linux/example, and the build has
+# to run once first: `flutter build linux --config-only` does not create the build
+# directory on current Flutter versions.
 cd example && flutter build linux --debug
 cmake -DSCREEN_BRIGHTNESS_LINUX_BUILD_TESTS=ON build/linux/x64/debug
 cmake --build build/linux/x64/debug --target screen_brightness_linux_test

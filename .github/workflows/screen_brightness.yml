@@ -108,7 +108,18 @@ jobs:
           flutter pub get
           flutter build linux --debug
 
-      # Release builds add -O3 -DNDEBUG, which enables a different warning set.
+      # Builds the same tests through the opt in CMake target, so a typo in it (for
+      # example a misspelled pkg-config target) cannot slip through.
+      - name: Build and run the backend tests through CMake
+        working-directory: ./screen_brightness/example
+        run: |
+          cmake -DSCREEN_BRIGHTNESS_LINUX_BUILD_TESTS=ON build/linux/x64/debug
+          cmake --build build/linux/x64/debug --target screen_brightness_linux_test
+          (cd build/linux/x64/debug/plugins/screen_brightness_linux && ctest --output-on-failure)
+
+      # Release builds add -O3 -DNDEBUG, which enables a different warning set. It
+      # only runs on pushes to keep the pull request feedback loop short.
       - name: Build screen_brightness example for Linux (release)
+        if: github.event_name == 'push'
         working-directory: ./screen_brightness/example
         run: flutter build linux --release

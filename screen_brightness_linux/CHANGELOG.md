@@ -27,7 +27,7 @@
 * connect the toplevel window signals with `g_signal_connect_object()` and a weak pointer, so a window destroyed before the plugin can leave dangling handlers behind
 * drop the `net.hadess.SensorProxy` probe, it only emitted a debug message but spent a blocking system bus round trip during plugin registration
 * the `FlValue` handed to `fl_method_call_respond_success()` and `fl_event_channel_send()` is borrowed by those functions, but it was created inline and never unreferenced, so every reply and every emitted event leaked one `FlValue`; the values are held by `g_autoptr` now
-* `canChangeSystemBrightness` can open an X display and query the system bus, so the answer is memoized for two seconds; a failed brightness write invalidates that cache so the answer cannot claim a backend that just refused to work
+* `canChangeSystemBrightness` can open an X display and query the system bus, so the answer is memoized for two seconds and kept in sync with the brightness writes: a successful write locks the answer to `true`, a failed write drops a stale `true` (a failed write on a machine without a usable backend does not force a re-probe)
 * the sysfs device discovery no longer reads the current brightness (only `ReadSysfsCurrent()` does), and the `0.0` - `1.0` clamp has a single source of truth in `BrightnessValue()`
 * document why a failed brightness *write* does not invalidate the discovered-device cache while a failed *read* does
 

@@ -49,9 +49,9 @@ struct _ScreenBrightnessLinuxPlugin {
 
     GtkWidget *toplevel_window;
 
-    guint is_active_handler_id;
+    gulong is_active_handler_id;
 
-    guint window_state_handler_id;
+    gulong window_state_handler_id;
 };
 
 G_DEFINE_TYPE(ScreenBrightnessLinuxPlugin, screen_brightness_linux_plugin, g_object_get_type()
@@ -316,7 +316,7 @@ static void screen_brightness_linux_plugin_update_brightness_poll(ScreenBrightne
 
 // Restores the system brightness when the application leaves the foreground.
 static void screen_brightness_linux_plugin_on_application_pause(ScreenBrightnessLinuxPlugin *self) {
-    if (self->system_brightness_ == -1) {
+    if (self->application_brightness_ == -1 || self->system_brightness_ == -1) {
         return;
     }
 
@@ -483,6 +483,11 @@ screen_brightness_linux_plugin_handle_reset_application_screen_brightness_method
         return;
     }
 
+    if (self->application_brightness_ == -1) {
+        fl_method_call_respond_success(method_call, nullptr, nullptr);
+        return;
+    }
+
     if (!screen_brightness_linux_plugin_set_brightness(self->system_brightness_)) {
         fl_method_call_respond_error(method_call, "-1",
                                      "Unable to reset application screen brightness", nullptr,
@@ -625,7 +630,6 @@ static void screen_brightness_linux_plugin_handle_set_auto_brightness_method_cal
         return;
     }
 
-    screen_brightness_linux_plugin_handle_auto_brightness_changed(self, is_auto_brightness);
     fl_method_call_respond_success(method_call, nullptr, nullptr);
 }
 
