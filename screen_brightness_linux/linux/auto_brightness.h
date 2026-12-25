@@ -36,7 +36,7 @@ class AutoBrightness {
   // backend rejected the write.
   bool Set(bool value);
 
-  // Called whenever the setting changes outside of this plugin.
+  // Called whenever the setting changes.
   void SetOnChanged(std::function<void(bool)> callback);
 
  private:

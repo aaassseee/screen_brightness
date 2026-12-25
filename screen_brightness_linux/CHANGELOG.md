@@ -24,7 +24,7 @@
 * writing `0` to a sysfs backlight no longer turns the panel fully off, the raw value is floored at `1`
 * `canChangeSystemBrightness` only checked whether the system bus was reachable and reported `true` on machines without any backlight device; a sysfs device is required for the logind fallback now
 * cache the discovered sysfs device so the 1 Hz brightness poll does not rescan `/sys/class/backlight` on every tick
-* connect the toplevel window signals with `g_signal_connect_object()` and a weak pointer, so a window destroyed before the plugin can leave dangling handlers behind
+* connect the toplevel window signals with `g_signal_connect_object()` and a weak pointer, so a window destroyed before the plugin cannot leave dangling handlers behind
 * drop the `net.hadess.SensorProxy` probe, it only emitted a debug message but spent a blocking system bus round trip during plugin registration
 * the `FlValue` handed to `fl_method_call_respond_success()` and `fl_event_channel_send()` is borrowed by those functions, but it was created inline and never unreferenced, so every reply and every emitted event leaked one `FlValue`; the values are held by `g_autoptr` now
 * `canChangeSystemBrightness` can open an X display and query the system bus, so the answer is memoized for two seconds and kept in sync with the brightness writes: a successful write locks the answer to `true`, a failed write drops a stale `true` (a failed write on a machine without a usable backend does not force a re-probe)

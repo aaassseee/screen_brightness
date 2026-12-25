@@ -20,7 +20,7 @@ While the system or application brightness stream is listened to, the plugin pol
 
 * `isAutoReset` and `isAnimate` default to `true`, like the other platforms. `setAnimate` is accepted for API parity, but the hardware write is applied immediately and is not animated.
 * Losing the window focus (`is-active`) or minimizing is treated as the application leaving the foreground, the same way the Windows implementation treats `WM_ACTIVATEAPP`, so alt-tabbing or opening a system dialog restores the system brightness until the window is focused again. Call `setAutoReset(false)` to opt out.
-* The sysfs backend floors the written raw value at `1`, because writing `0` turns many panels fully off and leaves the user with a black screen and no way to raise the brightness from the application again.
+* The brightness backends (sysfs, logind, and X11 when its minimum is `0`) floor the written raw value at `1`, because writing `0` turns many panels fully off and leaves the user with a black screen and no way to raise the brightness from the application again.
 * A rejected XRandR request is reported as a failed write instead of aborting the process, so the logind fallback still runs.
 
 ## Sandbox limitations

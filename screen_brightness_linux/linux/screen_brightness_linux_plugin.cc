@@ -47,6 +47,8 @@ struct _ScreenBrightnessLinuxPlugin {
 
     gboolean is_animate_;
 
+    gboolean is_paused;
+
     GtkWidget *toplevel_window;
 
     gulong is_active_handler_id;
@@ -190,8 +192,9 @@ static void screen_brightness_linux_plugin_handle_method_call(
         return;
     }
 
-    fl_method_call_respond(method_call, FL_METHOD_RESPONSE(fl_method_not_implemented_response_new()),
-                           nullptr);
+    g_autoptr(FlMethodResponse) response =
+            FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+    fl_method_call_respond(method_call, response, nullptr);
 }
 
 static gboolean screen_brightness_linux_plugin_get_brightness(double &minimum_brightness,
@@ -316,17 +319,27 @@ static void screen_brightness_linux_plugin_update_brightness_poll(ScreenBrightne
 
 // Restores the system brightness when the application leaves the foreground.
 static void screen_brightness_linux_plugin_on_application_pause(ScreenBrightnessLinuxPlugin *self) {
-    if (self->application_brightness_ == -1 || self->system_brightness_ == -1) {
+    if (self->is_paused) {
         return;
     }
 
-    if (!screen_brightness_linux_plugin_set_brightness(self->system_brightness_)) {
-        g_warning("Failed to restore the system brightness");
+    if (self->application_brightness_ != -1 && self->system_brightness_ != -1) {
+        if (!screen_brightness_linux_plugin_set_brightness(self->system_brightness_)) {
+            g_warning("Failed to restore the system brightness");
+            return;
+        }
     }
+
+    self->is_paused = TRUE;
 }
 
 // Re-reads the system brightness and re-applies the application override, if any.
 static void screen_brightness_linux_plugin_on_application_resume(ScreenBrightnessLinuxPlugin *self) {
+    if (!self->is_paused) {
+        return;
+    }
+    self->is_paused = FALSE;
+
     double minimum_brightness = -1;
     double maximum_brightness = -1;
     double current_brightness = -1;
@@ -470,6 +483,7 @@ screen_brightness_linux_plugin_handle_set_application_screen_brightness_method_c
     }
 
     self->application_brightness_ = brightness;
+    self->is_paused = FALSE;
     screen_brightness_linux_plugin_handle_application_screen_brightness_changed(self, brightness);
     fl_method_call_respond_success(method_call, nullptr, nullptr);
 }

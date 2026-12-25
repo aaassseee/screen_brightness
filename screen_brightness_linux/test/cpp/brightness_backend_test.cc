@@ -40,7 +40,7 @@ void ExpectLong(long actual, long expected, const char* expression, const char* 
 
 void ExpectDouble(double actual, double expected, const char* expression, const char* file,
                   int line) {
-  if (std::fabs(actual - expected) > 1e-9) {
+  if (!(std::fabs(actual - expected) <= 1e-9)) {
     std::fprintf(stderr, "%s:%d: expected %s == %f, got %f\n", file, line, expression, expected,
                  actual);
     ++g_failures;
