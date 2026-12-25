@@ -49,7 +49,7 @@ class ScreenBrightness {
   /// after calling [resetApplicationScreenBrightness]
   ///
   /// Platform difference:
-  /// (iOS)(macOS)(Windows): return initial brightness
+  /// (iOS)(macOS)(Windows)(Linux): return cached/initial system brightness
   ///
   /// When [_channel.invokeMethod] fails to get system screen brightness, it
   /// throws [PlatformException] with code and message:
@@ -274,8 +274,8 @@ class ScreenBrightness {
   ///
   /// This parameter is useful for user to determinate current state of auto reset.
   ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Applies on platforms that manage lifecycle restoration (iOS, macOS,
+  /// Windows, Linux).
   Future<bool> get isAutoReset => _platform.isAutoReset;
 
   /// Set auto reset when application lifecycle changed
@@ -283,8 +283,8 @@ class ScreenBrightness {
   /// This method is useful for user change whether this plugin should auto reset
   /// to system brightness when application lifecycle changed.
   ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Applies on platforms that manage lifecycle restoration (iOS, macOS,
+  /// Windows, Linux).
   Future<void> setAutoReset(bool isAutoReset) =>
       _platform.setAutoReset(isAutoReset);
 
@@ -327,8 +327,8 @@ class ScreenBrightness {
   /// This parameter is useful for user to determinate will there be animation
   /// transition when application screen brightness changed.
   ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Currently animates brightness transitions on iOS; accepted for API parity
+  /// on other platforms.
   Future<bool> get isAnimate => _platform.isAnimate;
 
   /// Set will animate when application screen brightness changed.
@@ -336,17 +336,15 @@ class ScreenBrightness {
   /// This method is useful for user change whether this plugin should animate
   /// when application screen brightness changed.
   ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Currently animates brightness transitions on iOS; accepted for API parity
+  /// on other platforms.
   Future<void> setAnimate(bool isAnimate) => _platform.setAnimate(isAnimate);
 
   /// Return can change system screen brightness
   ///
-  /// This parameter is useful for user to determinate user can change system
-  /// brightness.
-  ///
-  /// (Android only) implemented in Android only because only Android needs
-  /// permission to change the screen brightness
+  /// This parameter is useful for user to determine whether system brightness
+  /// can be changed on the current platform/device (e.g. Android `WRITE_SETTINGS`
+  /// permission, Linux backlight backend availability, Windows DDC/CI support).
   Future<bool> get canChangeSystemBrightness =>
       _platform.canChangeSystemBrightness;
 }

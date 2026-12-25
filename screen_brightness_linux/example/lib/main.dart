@@ -131,8 +131,7 @@ class _ControllerPageState extends State<ControllerPage> {
         brightness,
       );
     } catch (e) {
-      debugPrint(e.toString());
-      throw 'Failed to set system brightness';
+      debugPrint('Failed to set system brightness: $e');
     }
   }
 
@@ -142,8 +141,7 @@ class _ControllerPageState extends State<ControllerPage> {
         brightness,
       );
     } catch (e) {
-      debugPrint(e.toString());
-      throw 'Failed to set application brightness';
+      debugPrint('Failed to set application brightness: $e');
     }
   }
 
@@ -152,8 +150,7 @@ class _ControllerPageState extends State<ControllerPage> {
       await ScreenBrightnessPlatform.instance
           .resetApplicationScreenBrightness();
     } catch (e) {
-      debugPrint(e.toString());
-      throw 'Failed to reset application brightness';
+      debugPrint('Failed to reset application brightness: $e');
     }
   }
 
@@ -459,10 +456,7 @@ class _SettingPageState extends State<SettingPage> {
           ),
           ListTile(
             title: const Text('Can change system brightness'),
-            trailing: Switch(
-              value: canChangeSystemBrightness,
-              onChanged: (value) {},
-            ),
+            trailing: Switch(value: canChangeSystemBrightness, onChanged: null),
           ),
         ],
       ),

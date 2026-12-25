@@ -19,7 +19,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import java.lang.reflect.Field
-import kotlin.math.sign
+import kotlin.math.abs
 import androidx.core.net.toUri
 
 /**
@@ -55,10 +55,14 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             super.onChange(selfChange)
             context?.let {
                 try {
-                    systemScreenBrightness = getSystemScreenBrightness(it)
-                    systemScreenBrightnessChangedStreamHandler?.eventSink?.success(systemScreenBrightness)
+                    val newBrightness = getSystemScreenBrightness(it)
+                    if (abs(newBrightness - systemScreenBrightness) < 1e-4f) {
+                        return
+                    }
+                    systemScreenBrightness = newBrightness
+                    systemScreenBrightnessChangedStreamHandler?.addScreenBrightnessToEventSink(systemScreenBrightness.toDouble())
                     if (applicationScreenBrightness == null) {
-                        applicationScreenBrightnessChangedStreamHandler?.eventSink?.success(systemScreenBrightness)
+                        applicationScreenBrightnessChangedStreamHandler?.addScreenBrightnessToEventSink(systemScreenBrightness.toDouble())
                     }
                 } catch (e: Settings.SettingNotFoundException) {
                     e.printStackTrace()
@@ -199,7 +203,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
         }
 
         val brightness: Float? = (call.argument("brightness") as? Double)?.toFloat()
-        if (brightness == null) {
+        if (brightness == null || brightness.isNaN()) {
             result.error("-2", "Unexpected error on null brightness", null)
             return
         }
@@ -213,6 +217,9 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
 
         systemScreenBrightness = clampedBrightness
         handleSystemScreenBrightnessChanged(clampedBrightness)
+        if (applicationScreenBrightness == null) {
+            handleApplicationScreenBrightnessChanged(clampedBrightness)
+        }
         result.success(null)
     }
 
@@ -229,8 +236,8 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
 
         val layoutParams: WindowManager.LayoutParams = activity.window.attributes
         val windowBrightness = layoutParams.screenBrightness
-        if (windowBrightness.sign != -1.0f) {
-            result.success(windowBrightness)
+        if (!windowBrightness.isNaN() && windowBrightness >= 0f) {
+            result.success(clampBrightness(windowBrightness))
             return
         }
 
@@ -245,37 +252,40 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     private fun handleSetApplicationScreenBrightnessMethodCall(
         call: MethodCall, result: MethodChannel.Result
     ) {
-        val context = context
-        if (context == null) {
+        if (activity == null) {
             result.error("-10", "Unexpected error on activity binding", null)
             return
         }
 
         val brightness: Float? = (call.argument("brightness") as? Double)?.toFloat()
-        if (brightness == null) {
+        if (brightness == null || brightness.isNaN()) {
             result.error("-2", "Unexpected error on null brightness", null)
             return
         }
 
-        // Defensive: a negative value is the platform "remove the override"
-        // sentinel (WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE is -1),
-        // so only non negative values are clamped. The Dart facade already
-        // clamps, this only matters when the method channel is used directly.
-        val useBrightness = if (brightness >= 0f) clampBrightness(brightness) else brightness
+        // Negative values match WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE (-1)
+        // when the method channel is invoked directly.
+        val isResetOverride = brightness < 0f
+        val useBrightness = if (isResetOverride) {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        } else {
+            clampBrightness(brightness)
+        }
         val isSet = setWindowsAttributesBrightness(useBrightness)
         if (!isSet) {
             result.error("-1", "Unable to change application screen brightness", null)
             return
         }
 
-        applicationScreenBrightness = useBrightness
-        handleApplicationScreenBrightnessChanged(useBrightness)
+        applicationScreenBrightness = if (isResetOverride) null else useBrightness
+        handleApplicationScreenBrightnessChanged(
+            if (isResetOverride) systemScreenBrightness else useBrightness
+        )
         result.success(null)
     }
 
     private fun handleResetApplicationScreenBrightnessMethodCall(result: MethodChannel.Result) {
-        val context = context
-        if (context == null) {
+        if (activity == null) {
             result.error("-10", "Unexpected error on activity binding", null)
             return
         }
@@ -366,7 +376,6 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             result.error("-1", "Unable to change auto brightness mode", null)
             return
         }
-        autoBrightnessChangedStreamHandler?.addAutoBrightnessToEventSink(isAuto)
         result.success(null)
     }
 
@@ -421,9 +430,11 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     }
 
     private fun getSystemScreenBrightness(context: Context): Float {
-        return Settings.System.getInt(
-            context.contentResolver, Settings.System.SCREEN_BRIGHTNESS
-        ) / maximumScreenBrightness
+        return clampBrightness(
+            Settings.System.getInt(
+                context.contentResolver, Settings.System.SCREEN_BRIGHTNESS
+            ) / maximumScreenBrightness
+        )
     }
 
     private fun setSystemScreenBrightness(context: Context, brightness: Float): Boolean {
@@ -448,13 +459,30 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
 
     private fun getScreenMaximumBrightness(context: Context): Float {
         try {
+            val resId = context.resources.getIdentifier(
+                "config_screenBrightnessSettingMaximum", "integer", "android"
+            )
+            if (resId != 0) {
+                val max = context.resources.getInteger(resId)
+                if (max > 0) {
+                    return max.toFloat()
+                }
+            }
+        } catch (_: Exception) {
+            // Fall through to PowerManager reflection / default 255.
+        }
+
+        try {
             val powerManager: PowerManager =
                 context.getSystemService(Context.POWER_SERVICE) as PowerManager? ?: throw ClassNotFoundException()
             val fields: Array<Field> = powerManager.javaClass.declaredFields
             for (field in fields) {
                 if (field.name.equals("BRIGHTNESS_ON")) {
                     field.isAccessible = true
-                    return (field[powerManager] as Int).toFloat()
+                    val max = (field[powerManager] as Int).toFloat()
+                    if (max > 0f) {
+                        return max
+                    }
                 }
             }
 

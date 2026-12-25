@@ -50,7 +50,7 @@ target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin)
 # List of absolute paths to libraries that should be bundled with the plugin.
 # This list could contain prebuilt libraries, or libraries created by an
 # external build triggered from this build file.
-set(example_plugin_bundled_libraries
+set(screen_brightness_windows_bundled_libraries
   ""
   PARENT_SCOPE
 )

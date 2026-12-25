@@ -32,7 +32,7 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// after calling [resetApplicationScreenBrightness]
   ///
   /// Platform difference:
-  /// (macOS)(Windows): return initial brightness
+  /// (iOS)(macOS)(Windows)(Linux): return cached/initial system brightness
   ///
   /// When [_channel.invokeMethod] fails to get system screen brightness, it
   /// throws [PlatformException] with code and message:
@@ -223,8 +223,8 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   ///
   /// This parameter is useful for user to determinate current state of auto reset.
   ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Applies on platforms that manage lifecycle restoration (iOS, macOS,
+  /// Windows, Linux).
   @override
   Future<bool> get isAutoReset async {
     return await pluginMethodChannel
@@ -237,8 +237,8 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// This method is useful for user change whether this plugin should auto reset
   /// to system brightness when application lifecycle changed.
   ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Applies on platforms that manage lifecycle restoration (iOS, macOS,
+  /// Windows, Linux).
   @override
   Future<void> setAutoReset(bool isAutoReset) async {
     await pluginMethodChannel
@@ -294,8 +294,8 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// This parameter is useful for user to determinate will there be animation
   /// transition when application screen brightness changed.
   ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Currently animates brightness transitions on iOS; accepted for API parity
+  /// on other platforms.
   @override
   Future<bool> get isAnimate async {
     return await pluginMethodChannel.invokeMethod<bool>(methodNameIsAnimate) ??
@@ -307,8 +307,8 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// This method is useful for user change whether this plugin should animate
   /// when application screen brightness changed.
   ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Currently animates brightness transitions on iOS; accepted for API parity
+  /// on other platforms.
   @override
   Future<void> setAnimate(bool isAnimate) async {
     await pluginMethodChannel
@@ -317,11 +317,9 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
 
   /// Return can change system screen brightness
   ///
-  /// This parameter is useful for user to determinate user can change system
-  /// brightness.
-  ///
-  /// (Android only) implemented in Android only because only Android needs
-  /// permission to change the screen brightness
+  /// This parameter is useful for user to determine whether system brightness
+  /// can be changed on the current platform/device (e.g. Android `WRITE_SETTINGS`
+  /// permission, Linux backlight backend availability, Windows DDC/CI support).
   @override
   Future<bool> get canChangeSystemBrightness async {
     return await pluginMethodChannel

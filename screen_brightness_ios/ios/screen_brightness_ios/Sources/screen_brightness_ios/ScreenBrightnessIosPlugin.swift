@@ -69,27 +69,21 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         switch call.method {
         case "getSystemScreenBrightness":
             handleGetSystemScreenBrightnessMethodCall(result: result)
-            break;
 
         case "setSystemScreenBrightness":
             handleSetSystemScreenBrightnessMethodCall(call: call, result: result)
-            break;
 
         case "getApplicationScreenBrightness":
             handleGetApplicationScreenBrightnessMethodCall(result: result)
-            break;
             
         case "setApplicationScreenBrightness":
             handleSetApplicationScreenBrightnessMethodCall(call: call, result: result)
-            break;
             
         case "resetApplicationScreenBrightness":
             handleResetApplicationScreenBrightnessMethodCall(result: result)
-            break;
             
         case "hasApplicationScreenBrightnessChanged":
             handleHasApplicationScreenBrightnessChangedMethodCall(result: result)
-            break;
             
         case "isAutoReset":
             handleIsAutoResetMethodCall(result: result)
@@ -114,7 +108,6 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
 
         default:
             result(FlutterMethodNotImplemented)
-            break;
         }
     }
 
@@ -128,7 +121,9 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     }
 
     private func handleSetSystemScreenBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
-        guard let parameters = call.arguments as? Dictionary<String, Any>, let brightness = parameters["brightness"] as? NSNumber else {
+        guard let parameters = call.arguments as? Dictionary<String, Any>,
+              let brightness = parameters["brightness"] as? NSNumber,
+              !brightness.doubleValue.isNaN else {
             result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
             return
         }
@@ -154,7 +149,9 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     }
     
     private func handleSetApplicationScreenBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
-        guard let parameters = call.arguments as? Dictionary<String, Any>, let brightness = parameters["brightness"] as? NSNumber else {
+        guard let parameters = call.arguments as? Dictionary<String, Any>,
+              let brightness = parameters["brightness"] as? NSNumber,
+              !brightness.doubleValue.isNaN else {
             result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
             return
         }
@@ -273,10 +270,11 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         // This is intentionally refreshed even while an override exists: changes
         // made in the background become the baseline for the next lifecycle restore.
         // A quick reactivation during restoration must use its target, not a frame.
-        systemScreenBrightness = systemBrightnessForApplicationOverrideStart()
-        handleSystemScreenBrightnessChanged(systemScreenBrightness!)
+        let currentSystemBrightness = systemBrightnessForApplicationOverrideStart()
+        systemScreenBrightness = currentSystemBrightness
+        handleSystemScreenBrightnessChanged(currentSystemBrightness)
         if (applicationScreenBrightness == nil) {
-            handleApplicationScreenBrightnessChanged(systemScreenBrightness!)
+            handleApplicationScreenBrightnessChanged(currentSystemBrightness)
         }
         
         onApplicationResume()
@@ -326,7 +324,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         let screen = currentScreen ?? UIScreen.main
         if !animated {
             pendingSystemScreenBrightnessRestoration = nil
-            screen.brightness = targetBrightness
+            screen.brightness = clampBrightness(targetBrightness)
             return
         }
 

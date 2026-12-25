@@ -327,19 +327,19 @@ static void screen_brightness_linux_plugin_on_application_resume(ScreenBrightnes
     double maximum_brightness = -1;
     double current_brightness = -1;
 
-    if (!screen_brightness_linux_plugin_get_brightness(minimum_brightness, maximum_brightness,
-                                                       current_brightness)) {
-        return;
-    }
+    if (screen_brightness_linux_plugin_get_brightness(minimum_brightness, maximum_brightness,
+                                                      current_brightness)) {
+        const double system_brightness = screen_brightness_linux_plugin_brightness_percentage(
+                minimum_brightness, maximum_brightness, current_brightness);
+        self->system_brightness_ = system_brightness;
+        screen_brightness_linux_plugin_handle_system_screen_brightness_changed(self, system_brightness);
 
-    const double system_brightness = screen_brightness_linux_plugin_brightness_percentage(
-            minimum_brightness, maximum_brightness, current_brightness);
-    self->system_brightness_ = system_brightness;
-    screen_brightness_linux_plugin_handle_system_screen_brightness_changed(self, system_brightness);
-
-    if (self->application_brightness_ == -1) {
-        screen_brightness_linux_plugin_handle_application_screen_brightness_changed(self,
-                                                                                    system_brightness);
+        if (self->application_brightness_ == -1) {
+            screen_brightness_linux_plugin_handle_application_screen_brightness_changed(
+                    self, system_brightness);
+            return;
+        }
+    } else if (self->application_brightness_ == -1) {
         return;
     }
 

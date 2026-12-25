@@ -1,4 +1,5 @@
 import {
+  AbilityAware,
   FlutterPlugin,
   FlutterPluginBinding,
   MethodCall,
@@ -16,7 +17,8 @@ import ScreenBrightnessChangedStreamHandler from "./stream_handler/ScreenBrightn
 
 const TAG = "ScreenBrightnessOhosPlugin"
 
-export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, MethodCallHandler {
+export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, MethodCallHandler, AbilityAware {
+  private pluginBinding: FlutterPluginBinding | null = null;
   private methodChannel?: MethodChannel;
   private systemScreenBrightness?: number;
   private applicationScreenBrightness?: number;
@@ -85,6 +87,7 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
   }
 
   onAttachedToEngine(binding: FlutterPluginBinding): void {
+    this.pluginBinding = binding;
     this.methodChannel = new MethodChannel(binding.getBinaryMessenger(), "github.com/aaassseee/screen_brightness");
     this.methodChannel.setMethodCallHandler(this);
 
@@ -115,7 +118,18 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
     this.autoBrightnessChangedEventChannel?.setStreamHandler(this.autoBrightnessChangedStreamHandler);
   }
 
+  onAttachedToAbility(binding: AbilityPluginBinding): void {
+    this.abilityPluginBinding = binding;
+    this.getWindow();
+  }
+
+  onDetachedFromAbility(): void {
+    this.abilityPluginBinding = null;
+    this.mainWindow = null;
+  }
+
   onDetachedFromEngine(binding: FlutterPluginBinding): void {
+    this.pluginBinding = null;
     this.methodChannel?.setMethodCallHandler(null);
     this.systemScreenBrightnessChangedEventChannel?.setStreamHandler(null);
     this.systemScreenBrightnessChangedStreamHandler = null;
@@ -126,32 +140,50 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
   }
 
   private getWindow(): void {
+    const abilityContext = this.abilityPluginBinding?.getAbility().context;
+    if (!abilityContext) {
+      return;
+    }
     this.mainWindow = FlutterManager.getInstance()
-      .getWindowStage(FlutterManager.getInstance().getUIAbility(this.abilityPluginBinding?.getAbility().context))
+      .getWindowStage(FlutterManager.getInstance().getUIAbility(abilityContext))
       .getMainWindowSync();
   }
 
   private getSystemScreenBrightness(): number {
+    const appContext = this.pluginBinding?.getApplicationContext();
+    if (!appContext) {
+      throw new Error("Application context is unavailable");
+    }
     let value = settings.getValueSync(
-      getContext(this),
+      appContext,
       settings.display.SCREEN_BRIGHTNESS_STATUS,
       '100',
     );
-    return parseFloat(value) / 255;
+    const parsed = parseFloat(value) / 255;
+    return isNaN(parsed) ? 0 : Math.min(Math.max(parsed, 0), 1);
   }
 
   private handleGetSystemScreenBrightnessMethodCall(result: MethodResult): void {
+    if (this.systemScreenBrightness == undefined) {
+      result.error("-11", "Could not found system screen brightness value", null);
+      return;
+    }
     result.success(this.systemScreenBrightness);
   }
 
   private handleSetSystemScreenBrightnessMethodCall(call: MethodCall, result: MethodResult) {
+    let brightness = parseFloat(call.argument("brightness"));
+    if (isNaN(brightness)) {
+      result.error("-2", "Unexpected error on null brightness", null);
+      return;
+    }
     result.error("-1", "Unable to change system screen brightness", null);
   }
 
   private handleGetApplicationScreenBrightnessMethodCall(result: MethodResult): void {
     let brightness = this.mainWindow?.getWindowProperties().brightness;
     if (brightness != undefined && brightness >= 0) {
-      result.success(brightness);
+      result.success(Math.min(Math.max(brightness, 0), 1));
       return;
     }
 
@@ -169,17 +201,18 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
       result.error("-2", "Unexpected error on null brightness", null);
       return;
     }
-    // Defensive: a negative value is the platform "remove the override" sentinel
-    // (-1 removes the window override), so only non negative values are clamped.
-    // The Dart facade already clamps, this only matters for direct channel use.
-    let clamped = (brightness >= 0) ? Math.min(Math.max(brightness, 0), 1) : brightness;
+    const isResetOverride = brightness < 0;
+    const target = isResetOverride ? -1 : Math.min(Math.max(brightness, 0), 1);
     try {
-      this.mainWindow?.setWindowBrightness(clamped);
-      // Keep the cached value and the emitted stream event in sync by using the
-      // same (requested, clamped/sentinel) brightness. This mirrors the Android
-      // implementation instead of mixing a read-back value with the event.
-      this.applicationScreenBrightness = clamped;
-      this.handleApplicationScreenBrightnessChanged(clamped);
+      this.mainWindow?.setWindowBrightness(target);
+      this.applicationScreenBrightness = isResetOverride ? undefined : target;
+      if (isResetOverride) {
+        if (this.systemScreenBrightness != undefined) {
+          this.handleApplicationScreenBrightnessChanged(this.systemScreenBrightness);
+        }
+      } else {
+        this.handleApplicationScreenBrightnessChanged(target);
+      }
       result.success(null);
     } catch (e) {
       result.error("-1", "Unable to change application screen brightness", null);
@@ -189,13 +222,13 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
   private handleResetApplicationScreenBrightnessMethodCall(result: MethodResult): void {
     try {
       this.mainWindow?.setWindowBrightness(-1);
-      // `undefined` marks "no override", so hasApplicationScreenBrightnessChanged
-      // reports false again. Mirrors the Android implementation.
       this.applicationScreenBrightness = undefined;
-      this.handleApplicationScreenBrightnessChanged(this.systemScreenBrightness ?? 0);
+      if (this.systemScreenBrightness != undefined) {
+        this.handleApplicationScreenBrightnessChanged(this.systemScreenBrightness);
+      }
       result.success(null);
     } catch (e) {
-      result.error("-1", "Unable to change application screen brightness", null);
+      result.error("-1", "Unable to reset application screen brightness", null);
     }
   }
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:screen_brightness/screen_brightness.dart';
@@ -127,8 +129,7 @@ class _ControllerPageState extends State<ControllerPage> {
     try {
       await ScreenBrightness.instance.setSystemScreenBrightness(brightness);
     } catch (e) {
-      debugPrint(e.toString());
-      throw 'Failed to set system brightness';
+      debugPrint('Failed to set system brightness: $e');
     }
   }
 
@@ -138,8 +139,7 @@ class _ControllerPageState extends State<ControllerPage> {
         brightness,
       );
     } catch (e) {
-      debugPrint(e.toString());
-      throw 'Failed to set application brightness';
+      debugPrint('Failed to set application brightness: $e');
     }
   }
 
@@ -147,8 +147,7 @@ class _ControllerPageState extends State<ControllerPage> {
     try {
       await ScreenBrightness.instance.resetApplicationScreenBrightness();
     } catch (e) {
-      debugPrint(e.toString());
-      throw 'Failed to reset application brightness';
+      debugPrint('Failed to reset application brightness: $e');
     }
   }
 
@@ -334,6 +333,7 @@ class _SettingPageState extends State<SettingPage> {
   bool isAnimate = true;
   bool canChangeSystemBrightness = true;
   bool? isAutoBrightness;
+  StreamSubscription<bool>? autoBrightnessSubscription;
 
   @override
   void initState() {
@@ -342,6 +342,23 @@ class _SettingPageState extends State<SettingPage> {
     getIsAnimateSetting();
     getCanChangeSystemBrightness();
     getIsAutoBrightnessSetting();
+    autoBrightnessSubscription = ScreenBrightness
+        .instance
+        .onAutoBrightnessChanged
+        .listen((value) {
+          if (!mounted) {
+            return;
+          }
+          setState(() {
+            isAutoBrightness = value;
+          });
+        });
+  }
+
+  @override
+  void dispose() {
+    autoBrightnessSubscription?.cancel();
+    super.dispose();
   }
 
   Future<void> getIsAutoResetSetting() async {
@@ -432,10 +449,7 @@ class _SettingPageState extends State<SettingPage> {
           ),
           ListTile(
             title: const Text('Can change system brightness'),
-            trailing: Switch(
-              value: canChangeSystemBrightness,
-              onChanged: (value) {},
-            ),
+            trailing: Switch(value: canChangeSystemBrightness, onChanged: null),
           ),
         ],
       ),

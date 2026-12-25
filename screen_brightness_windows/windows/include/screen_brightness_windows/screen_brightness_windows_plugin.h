@@ -53,6 +53,8 @@ namespace screen_brightness
 
 		bool is_animate_ = true;
 
+		bool is_paused_ = false;
+
 		// Called when a method is called on this plugin's channel from Dart.
 		void HandleMethodCall(const flutter::MethodCall<flutter::EncodableValue>& method_call,
 			std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
@@ -110,6 +112,8 @@ namespace screen_brightness
 		void GetScreenBrightness(long& minimum_screen_brightness, long& screen_brightness, long& maximum_screen_brightness);
 
 		void SetScreenBrightness(long screen_brightness);
+
+		[[nodiscard]] bool HasValidBrightnessRange() const;
 
 		[[nodiscard]] double GetScreenBrightnessPercentage(long screen_brightness) const;
 

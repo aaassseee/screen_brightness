@@ -1,6 +1,7 @@
 #include "../include/screen_brightness_windows/screen_brightness_windows_plugin.h"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #pragma comment(lib, "Dxva2.lib")
@@ -224,18 +225,24 @@ namespace screen_brightness
 			return;
 		}
 
+		if (!HasValidBrightnessRange())
+		{
+			result->Error("-1", "Unable to change system screen brightness");
+			return;
+		}
+
 		const double clamped_brightness = std::clamp(*brightness, 0.0, 1.0);
 
 		const long brightness_value = GetScreenBrightnessValueByPercentage(clamped_brightness);
 		try
 		{
-			system_screen_brightness_ = brightness_value;
-			HandleSystemScreenBrightnessChanged(brightness_value);
 			if (application_screen_brightness_ == -1)
 			{
 				SetScreenBrightness(brightness_value);
 				HandleApplicationScreenBrightnessChanged(brightness_value);
 			}
+			system_screen_brightness_ = brightness_value;
+			HandleSystemScreenBrightnessChanged(brightness_value);
 			result->Success(nullptr);
 		}
 		catch (const std::exception& exception)
@@ -297,6 +304,12 @@ namespace screen_brightness
 			return;
 		}
 
+		if (!HasValidBrightnessRange())
+		{
+			result->Error("-1", "Unable to change application screen brightness");
+			return;
+		}
+
 		const double clamped_brightness = std::clamp(*brightness, 0.0, 1.0);
 		const long brightness_value = GetScreenBrightnessValueByPercentage(clamped_brightness);
 		try
@@ -304,6 +317,7 @@ namespace screen_brightness
 			SetScreenBrightness(brightness_value);
 
 			application_screen_brightness_ = brightness_value;
+			is_paused_ = false;
 			HandleApplicationScreenBrightnessChanged(brightness_value);
 			result->Success(nullptr);
 		}
@@ -318,6 +332,18 @@ namespace screen_brightness
 		if (window_handler_ == nullptr)
 		{
 			result->Error("-10", "Unexpected error on window handler");
+			return;
+		}
+
+		if (system_screen_brightness_ == -1)
+		{
+			result->Error("-2", "Unexpected error on null brightness");
+			return;
+		}
+
+		if (application_screen_brightness_ == -1)
+		{
+			result->Success(nullptr);
 			return;
 		}
 
@@ -417,7 +443,7 @@ namespace screen_brightness
 
 	void ScreenBrightnessWindowsPlugin::HandleCanChangeSystemBrightnessMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
-		result->Success(true);
+		result->Success(HasValidBrightnessRange());
 	}
 
 	std::optional<LRESULT> ScreenBrightnessWindowsPlugin::HandleWindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -513,7 +539,7 @@ namespace screen_brightness
 	{
 		if (screen_brightness < 0)
 		{
-			return;
+			throw std::exception("Invalid screen brightness");
 		}
 
 		DWORD physical_monitor_array_size = 0;
@@ -541,37 +567,60 @@ namespace screen_brightness
 		}
 	}
 
+	bool ScreenBrightnessWindowsPlugin::HasValidBrightnessRange() const
+	{
+		return minimum_screen_brightness_ >= 0 && maximum_screen_brightness_ > minimum_screen_brightness_;
+	}
+
 	double ScreenBrightnessWindowsPlugin::GetScreenBrightnessPercentage(const long screen_brightness) const
 	{
-		if (screen_brightness < 0 || maximum_screen_brightness_ <= minimum_screen_brightness_)
+		if (screen_brightness < 0 || !HasValidBrightnessRange())
 		{
 			return 0;
 		}
 
-		return static_cast<double>(screen_brightness - minimum_screen_brightness_) / (maximum_screen_brightness_ - minimum_screen_brightness_);
+		const double percentage = static_cast<double>(screen_brightness - minimum_screen_brightness_) / (maximum_screen_brightness_ - minimum_screen_brightness_);
+		return std::clamp(percentage, 0.0, 1.0);
 	}
 
 	long ScreenBrightnessWindowsPlugin::GetScreenBrightnessValueByPercentage(const double percentage) const
 	{
-		return static_cast<long>((percentage * (maximum_screen_brightness_ - minimum_screen_brightness_)) + minimum_screen_brightness_);
+		if (!HasValidBrightnessRange())
+		{
+			return -1;
+		}
+
+		return static_cast<long>(std::lround((percentage * (maximum_screen_brightness_ - minimum_screen_brightness_)) + minimum_screen_brightness_));
 	}
 
 	void ScreenBrightnessWindowsPlugin::OnApplicationPause() {
-		if (system_screen_brightness_ == -1)
+		if (is_paused_)
 		{
 			return;
 		}
 
-		try {
-			SetScreenBrightness(system_screen_brightness_);
-		}
-		catch (const std::exception& exception)
+		if (application_screen_brightness_ != -1 && system_screen_brightness_ != -1)
 		{
-			std::cout << exception.what() << std::endl;
+			try {
+				SetScreenBrightness(system_screen_brightness_);
+			}
+			catch (const std::exception& exception)
+			{
+				std::cout << exception.what() << std::endl;
+				return;
+			}
 		}
+
+		is_paused_ = true;
 	}
 
 	void ScreenBrightnessWindowsPlugin::OnApplicationResume() {
+		if (!is_paused_)
+		{
+			return;
+		}
+		is_paused_ = false;
+
 		try
 		{
 			GetScreenBrightness(minimum_screen_brightness_, system_screen_brightness_, maximum_screen_brightness_);
