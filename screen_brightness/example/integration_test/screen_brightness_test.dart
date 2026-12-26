@@ -56,6 +56,10 @@ void main() {
     );
 
     final isAutoBrightness = await screenBrightness.isAutoBrightness;
+    debugPrint(
+      '[INTEGRATION TEST] platform=$defaultTargetPlatform '
+      'isAutoBrightness=$isAutoBrightness',
+    );
     if (defaultTargetPlatform == TargetPlatform.windows ||
         defaultTargetPlatform == TargetPlatform.macOS ||
         defaultTargetPlatform == TargetPlatform.iOS) {
@@ -170,25 +174,26 @@ void main() {
     tester,
   ) async {
     final canChangeSystem = await screenBrightness.canChangeSystemBrightness;
+    final canChangeApp =
+        canChangeSystem || defaultTargetPlatform == TargetPlatform.android;
     debugPrint(
       '[INTEGRATION TEST] platform=$defaultTargetPlatform '
-      'canChangeSystemBrightness=$canChangeSystem',
+      'canChangeSystemBrightness=$canChangeSystem '
+      'canChangeApp=$canChangeApp',
     );
 
     // Reset with no active override must never fail with -2 on any platform.
-    if (!canChangeSystem) {
+    if (!canChangeApp) {
       await screenBrightness.resetApplicationScreenBrightness();
       expect(
         await screenBrightness.hasApplicationScreenBrightnessChanged,
         isFalse,
       );
-      if (defaultTargetPlatform != TargetPlatform.android) {
-        await expectPlatformError(
-          () => screenBrightness.setSystemScreenBrightness(0.5),
-          code: '-1',
-          message: 'Unable to change system screen brightness',
-        );
-      }
+      await expectPlatformError(
+        () => screenBrightness.setSystemScreenBrightness(0.5),
+        code: '-1',
+        message: 'Unable to change system screen brightness',
+      );
       return;
     }
 
@@ -271,6 +276,22 @@ void main() {
       await screenBrightness.setApplicationScreenBrightness(targetApp);
       await Future<void>.delayed(const Duration(milliseconds: 100));
 
+      if (!canChangeSystem) {
+        // Reset restores back to initialSystem even without system-write perms.
+        await screenBrightness.resetApplicationScreenBrightness();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(
+          await screenBrightness.hasApplicationScreenBrightnessChanged,
+          isFalse,
+        );
+        expect(
+          await screenBrightness.application,
+          closeTo(initialSystem, 0.02),
+        );
+        expect(appEvents.last, closeTo(initialSystem, 0.02));
+        return;
+      }
+
       // 3. Set system brightness while override is active: updates system only.
       final targetSys =
           (initialSystem >= 0.5 ? initialSystem - 0.05 : initialSystem + 0.05)
@@ -308,6 +329,26 @@ void main() {
       expect(eventOrder.length, 2);
       expect(eventOrder[0], startsWith('system:'));
       expect(eventOrder[1], startsWith('application:'));
+
+      // 6. When auto-brightness is supported and writable, toggle and restore.
+      final initialAuto = await screenBrightness.isAutoBrightness;
+      if (initialAuto != null) {
+        final autoEvents = <bool>[];
+        final subAuto = screenBrightness.onAutoBrightnessChanged.listen(
+          autoEvents.add,
+        );
+        try {
+          await screenBrightness.setAutoBrightness(!initialAuto);
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          expect(await screenBrightness.isAutoBrightness, !initialAuto);
+          expect(autoEvents, contains(!initialAuto));
+        } finally {
+          try {
+            await screenBrightness.setAutoBrightness(initialAuto);
+          } catch (_) {}
+          await subAuto.cancel();
+        }
+      }
     } finally {
       try {
         await screenBrightness.setAnimate(true);
@@ -315,9 +356,11 @@ void main() {
       try {
         await screenBrightness.resetApplicationScreenBrightness();
       } catch (_) {}
-      try {
-        await screenBrightness.setSystemScreenBrightness(initialSystem);
-      } catch (_) {}
+      if (canChangeSystem) {
+        try {
+          await screenBrightness.setSystemScreenBrightness(initialSystem);
+        } catch (_) {}
+      }
       await subSys.cancel();
       await subApp.cancel();
     }
