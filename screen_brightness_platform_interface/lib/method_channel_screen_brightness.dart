@@ -26,18 +26,21 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// be throw.
   ///
   /// This parameter is useful for user to get system screen brightness value
-  /// after calling [setSystemScreenBrightness]
-  ///
-  /// This parameter is useful for user to get system screen brightness value
-  /// after calling [resetApplicationScreenBrightness]
+  /// after calling [setSystemScreenBrightness] or
+  /// [resetApplicationScreenBrightness].
   ///
   /// Platform difference:
-  /// (macOS)(Windows): return initial brightness
+  /// - Android / OHOS: reads the OS system brightness setting.
+  /// - iOS / macOS / Windows / Linux: reads live hardware brightness when no
+  ///   application override is active; while an application override is active,
+  ///   returns the tracked system brightness baseline (refreshed on resume,
+  ///   before the first application override, and via live observation/polling).
   ///
-  /// When [_channel.invokeMethod] fails to get system screen brightness, it
-  /// throws [PlatformException] with code and message:
+  /// Throws [PlatformException] with code and message:
   ///
   /// Code: -9, Message: value returns null
+  ///
+  /// Code: -11, Message: Could not found system screen brightness value
   @override
   Future<double> get system async {
     final systemBrightness = await pluginMethodChannel
@@ -58,19 +61,16 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// The value should be within 0.0 - 1.0. Otherwise, [RangeError.range] will
   /// be throw.
   ///
-  /// This method is useful for user to change system screen brightness.
-  ///
-  /// When [_channel.invokeMethod] fails to set system screen brightness, it
-  /// throws [PlatformException] with code and message:
+  /// Throws [PlatformException] with code and message:
   ///
   /// Code: -1, Message: Unable to change system screen brightness
-  /// Failed to set system brightness
+  /// Failed to set system brightness, missing permission, or unsupported by OS
   ///
   /// Code: -2, Message: Unexpected error on null brightness
-  /// Cannot read parameter from method channel map, or parameter is null
+  /// Cannot read parameter from method channel map, or parameter is null/NaN
   ///
-  /// (Android only) Code: -10, Message: Unexpected error on activity binding
-  /// Unexpected error when getting activity, activity may be null
+  /// (Android / Windows) Code: -10, Message: Unexpected error on activity
+  /// binding / window handler
   @override
   Future<void> setSystemScreenBrightness(double brightness) async {
     if (!brightness.isInRange(minBrightness, maxBrightness)) {
@@ -82,11 +82,10 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   }
 
   /// Returns stream with system screen brightness changes including
-  /// [ScreenBrightness.setSystemScreenBrightness], system control center or
-  /// system setting.
+  /// [setSystemScreenBrightness], system control center or system setting.
   ///
-  /// This stream is useful for user to listen to system screen brightness
-  /// changes.
+  /// Emits only when brightness changes (does not emit an initial value on
+  /// listen).
   @override
   Stream<double> get onSystemScreenBrightnessChanged {
     _onSystemScreenBrightnessChanged ??=
@@ -101,24 +100,17 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// The value should be within 0.0 - 1.0. Otherwise, [RangeError.range] will
   /// be throw.
   ///
-  /// This parameter is useful for user to get application screen brightness
-  /// value after calling [setApplicationScreenBrightness]
+  /// Calling this method right after [resetApplicationScreenBrightness] while
+  /// an iOS animation is in progress may return an intermediate brightness.
   ///
-  /// Calling this method after calling [resetApplicationScreenBrightness] may return wrong
-  /// value in iOS because UIScreen.main.brightness returns old brightness value
-  ///
-  /// When [_channel.invokeMethod] fails to get application screen brightness,
-  /// it throws [PlatformException] with code and message:
+  /// Throws [PlatformException] with code and message:
   ///
   /// Code: -9, Message: value returns null
   ///
-  /// (Android only) Code: -10, Message: Unexpected error on activity binding
-  /// Unexpected error when getting activity, activity may be null
+  /// (Android / Windows / OHOS) Code: -10, Message: Unexpected error on
+  /// activity / ability binding or window handler
   ///
-  /// (Android only) (macOS only) Code: -11, Message: Could not found system
-  /// screen brightness value
-  /// Unexpected error when getting brightness from Setting using
-  /// (Android) Settings.System.SCREEN_BRIGHTNESS
+  /// Code: -11, Message: Could not found application screen brightness
   @override
   Future<double> get application async {
     final currentBrightness = await pluginMethodChannel
@@ -139,19 +131,16 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// The value should be within 0.0 - 1.0. Otherwise, [RangeError.range] will
   /// be throw.
   ///
-  /// This method is useful for user to change application screen brightness.
-  ///
-  /// When [_channel.invokeMethod] fails to set application screen brightness,
-  /// it throws [PlatformException] with code and message:
+  /// Throws [PlatformException] with code and message:
   ///
   /// Code: -1, Message: Unable to change application screen brightness
   /// Failed to set brightness
   ///
   /// Code: -2, Message: Unexpected error on null brightness
-  /// Cannot read parameter from method channel map, or parameter is null
+  /// Cannot read parameter from method channel map, or parameter is null/NaN
   ///
-  /// (Android only) Code: -10, Message: Unexpected error on activity binding
-  /// Unexpected error when getting activity, activity may be null
+  /// (Android / Windows / OHOS) Code: -10, Message: Unexpected error on
+  /// activity / ability binding or window handler
   @override
   Future<void> setApplicationScreenBrightness(double brightness) async {
     if (!brightness.isInRange(minBrightness, maxBrightness)) {
@@ -162,24 +151,23 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
         methodNameSetApplicationScreenBrightness, {"brightness": brightness});
   }
 
-  /// Reset application screen brightness with (Android) -1 or (iOS)system
-  /// brightness value.
+  /// Reset application screen brightness to the system brightness.
   ///
-  /// This method is useful for user to reset application screen brightness
-  /// when user leave the page which has change the application screen
-  /// brightness value.
+  /// If no application override is active, no hardware/window write is
+  /// performed, and the current brightness is still emitted on
+  /// [onApplicationScreenBrightnessChanged] when available.
   ///
-  /// When [_channel.invokeMethod] fails to get application screen brightness,
-  /// it throws [PlatformException] with code and message:
+  /// Throws [PlatformException] with code and message:
   ///
   /// Code: -1, Message: Unable to reset application screen brightness
   /// Failed to reset application screen brightness
   ///
   /// Code: -2, Message: Unexpected error on null brightness
-  /// System brightness in plugin is null
+  /// System brightness baseline is unavailable while resetting an active
+  /// override
   ///
-  /// (Android only) Code: -10, Message: Unexpected error on activity binding
-  /// Unexpected error when getting activity, activity may be null
+  /// (Android / Windows / OHOS) Code: -10, Message: Unexpected error on
+  /// activity / ability binding or window handler
   @override
   Future<void> resetApplicationScreenBrightness() async {
     await pluginMethodChannel
@@ -191,11 +179,11 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
       onApplicationScreenBrightnessChanged;
 
   /// Returns stream with application screen brightness changes including
-  /// [ScreenBrightness.setApplicationScreenBrightness],
-  /// [ScreenBrightness.resetApplicationScreenBrightness], system control center or system
-  /// setting.
+  /// [setApplicationScreenBrightness], [resetApplicationScreenBrightness],
+  /// system control center or system setting.
   ///
-  /// This stream is useful for user to listen to brightness changes.
+  /// Emits only when brightness changes (does not emit an initial value on
+  /// listen).
   @override
   Stream<double> get onApplicationScreenBrightnessChanged {
     _onApplicationScreenBrightnessChanged ??=
@@ -221,10 +209,9 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// Returns boolean to identify will auto reset to system brightness when
   /// application lifecycle changed.
   ///
-  /// This parameter is useful for user to determinate current state of auto reset.
-  ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Defaults to `true` on all platforms. Applies to background/focus
+  /// transitions on platforms that manage lifecycle restoration (iOS, macOS,
+  /// Windows, Linux); active overrides are still restored on termination/close.
   @override
   Future<bool> get isAutoReset async {
     return await pluginMethodChannel
@@ -232,13 +219,11 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
         true;
   }
 
-  /// Set auto reset when application lifecycle changed
+  /// Set auto reset when application lifecycle changed.
   ///
-  /// This method is useful for user change whether this plugin should auto reset
-  /// to system brightness when application lifecycle changed.
-  ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Applies to background/focus transitions on platforms that manage lifecycle
+  /// restoration (iOS, macOS, Windows, Linux); active overrides are still
+  /// restored on termination/close.
   @override
   Future<void> setAutoReset(bool isAutoReset) async {
     await pluginMethodChannel
@@ -248,7 +233,8 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// Returns boolean (nullable) to identify whether system automatic/adaptive
   /// brightness is enabled.
   ///
-  /// On platforms that don't support querying this setting this returns null.
+  /// Supported on Android and Linux (GNOME). Returns `null` on unsupported
+  /// platforms/desktops.
   @override
   Future<bool?> get isAutoBrightness async {
     return await pluginMethodChannel
@@ -257,18 +243,17 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
 
   /// Set system automatic/adaptive brightness on or off.
   ///
-  /// When [_channel.invokeMethod] fails to change auto brightness mode, it
-  /// throws [PlatformException] with code and message:
+  /// Throws [PlatformException] with code and message:
   ///
   /// Code: -1, Message: Unable to change auto brightness mode
-  /// Unable to change the setting, or on Android the `WRITE_SETTINGS`
-  /// permission has not been granted yet
+  /// Unsupported platform/desktop, failed write, or on Android `WRITE_SETTINGS`
+  /// has not been granted yet
   ///
   /// Code: -2, Message: Unexpected error on null isAutoBrightness
   /// Cannot read parameter from method channel map
   ///
   /// (Android only) Code: -10, Message: Unexpected error on activity binding
-  /// Unexpected error when getting activity, activity may be null
+  /// Unexpected error when getting context
   @override
   Future<void> setAutoBrightness(bool isAutoBrightness) async {
     await pluginMethodChannel.invokeMethod(
@@ -278,8 +263,9 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// Returns stream with system automatic/adaptive brightness changes
   /// including [setAutoBrightness] and the system settings.
   ///
-  /// The stream emits on platforms that support the setting and never emits on
-  /// the platforms that don't.
+  /// Emits only when the setting changes (does not emit an initial value on
+  /// listen). Emits on Android and GNOME Linux and never emits on unsupported
+  /// platforms.
   @override
   Stream<bool> get onAutoBrightnessChanged {
     _onAutoBrightnessChanged ??= pluginEventChannelAutoBrightnessChanged
@@ -294,8 +280,8 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// This parameter is useful for user to determinate will there be animation
   /// transition when application screen brightness changed.
   ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Currently animates brightness transitions on iOS; accepted for API parity
+  /// on other platforms.
   @override
   Future<bool> get isAnimate async {
     return await pluginMethodChannel.invokeMethod<bool>(methodNameIsAnimate) ??
@@ -307,8 +293,8 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   /// This method is useful for user change whether this plugin should animate
   /// when application screen brightness changed.
   ///
-  /// (iOS only) implemented in iOS only because only iOS native side does not
-  /// having reset method.
+  /// Currently animates brightness transitions on iOS; accepted for API parity
+  /// on other platforms.
   @override
   Future<void> setAnimate(bool isAnimate) async {
     await pluginMethodChannel
@@ -317,11 +303,9 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
 
   /// Return can change system screen brightness
   ///
-  /// This parameter is useful for user to determinate user can change system
-  /// brightness.
-  ///
-  /// (Android only) implemented in Android only because only Android needs
-  /// permission to change the screen brightness
+  /// This parameter is useful for user to determine whether system brightness
+  /// can be changed on the current platform/device (e.g. Android `WRITE_SETTINGS`
+  /// permission, Linux backlight backend availability, Windows DDC/CI support).
   @override
   Future<bool> get canChangeSystemBrightness async {
     return await pluginMethodChannel

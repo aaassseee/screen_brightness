@@ -23,6 +23,7 @@ dependencies:
   screen_brightness_macos: ">=2.1.4 <3.0.0"
   screen_brightness_windows: ">=2.1.2 <3.0.0"
   screen_brightness_ohos: ">=2.1.4 <3.0.0"
+  screen_brightness_linux: ">=0.1.0 <1.0.0"
 
 dev_dependencies:
   flutter_test:
@@ -55,6 +56,8 @@ flutter:
         default_package: screen_brightness_windows
       ohos:
         default_package: screen_brightness_ohos
+      linux:
+        default_package: screen_brightness_linux
 
   # To add assets to your plugin package, add an assets section, like this:
   # assets:

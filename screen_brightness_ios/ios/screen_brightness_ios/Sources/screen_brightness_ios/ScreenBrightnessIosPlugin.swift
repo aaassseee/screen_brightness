@@ -20,7 +20,10 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     
     var isAutoReset: Bool = true
     var isAnimate: Bool = true
+    private var isScenePaused: Bool = false
     
+    private static let internalWriteNotificationGraceInterval: CFTimeInterval = 0.25
+
     // CADisplayLink-based brightness animation. It replaced the previous
     // Thread.sleep + OperationQueue implementation, which could stop short of the
     // target brightness because of the computed stride step.
@@ -30,11 +33,23 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     private var brightnessAnimationStartValue: CGFloat = 0
     private var brightnessAnimationTargetValue: CGFloat = 0
     private var brightnessAnimationRestorationID: UUID?
+    private var suppressBrightnessNotificationUntil: CFTimeInterval = 0
 
     init(registrar: FlutterPluginRegistrar) {
         self.registrar = registrar
         super.init()
-        systemScreenBrightness = currentScreenBrightness
+        systemScreenBrightness = clampBrightness(currentScreenBrightness)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(onSystemScreenBrightnessChanged),
+            name: UIScreen.brightnessDidChangeNotification,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        brightnessDisplayLink?.invalidate()
     }
 
     public static func register(with registrar: FlutterPluginRegistrar) {
@@ -53,7 +68,6 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         instance.autoBrightnessChangedEventChannel = FlutterEventChannel(name: "github.com/aaassseee/screen_brightness/auto_brightness_changed", binaryMessenger: registrar.messenger())
         instance.autoBrightnessChangedEventChannel!.setStreamHandler(instance.autoBrightnessChangedStreamHandler)
         
-        registrar.addApplicationDelegate(instance)
         registrar.addSceneDelegate(instance)
     }
 
@@ -69,27 +83,21 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         switch call.method {
         case "getSystemScreenBrightness":
             handleGetSystemScreenBrightnessMethodCall(result: result)
-            break;
 
         case "setSystemScreenBrightness":
             handleSetSystemScreenBrightnessMethodCall(call: call, result: result)
-            break;
 
         case "getApplicationScreenBrightness":
             handleGetApplicationScreenBrightnessMethodCall(result: result)
-            break;
             
         case "setApplicationScreenBrightness":
             handleSetApplicationScreenBrightnessMethodCall(call: call, result: result)
-            break;
             
         case "resetApplicationScreenBrightness":
             handleResetApplicationScreenBrightnessMethodCall(result: result)
-            break;
             
         case "hasApplicationScreenBrightnessChanged":
             handleHasApplicationScreenBrightnessChangedMethodCall(result: result)
-            break;
             
         case "isAutoReset":
             handleIsAutoResetMethodCall(result: result)
@@ -114,11 +122,19 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
 
         default:
             result(FlutterMethodNotImplemented)
-            break;
         }
     }
 
     private func handleGetSystemScreenBrightnessMethodCall(result: FlutterResult) {
+        if applicationScreenBrightness == nil {
+            let liveBrightness = systemBrightnessForApplicationOverrideStart()
+            if systemScreenBrightness == nil {
+                systemScreenBrightness = liveBrightness
+            }
+            result(liveBrightness)
+            return
+        }
+
         guard let systemScreenBrightness = systemScreenBrightness else {
             result(FlutterError.init(code: "-11", message: "Could not found system screen brightness value", details: nil))
             return
@@ -128,7 +144,10 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     }
 
     private func handleSetSystemScreenBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
-        guard let parameters = call.arguments as? Dictionary<String, Any>, let brightness = parameters["brightness"] as? NSNumber else {
+        guard let parameters = call.arguments as? Dictionary<String, Any>,
+              let brightness = parameters["brightness"] as? NSNumber,
+              CFGetTypeID(brightness) != CFBooleanGetTypeID(),
+              !brightness.doubleValue.isNaN else {
             result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
             return
         }
@@ -150,11 +169,14 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     }
     
     private func handleGetApplicationScreenBrightnessMethodCall(result: FlutterResult) {
-        result(currentScreenBrightness)
+        result(clampBrightness(currentScreenBrightness))
     }
     
     private func handleSetApplicationScreenBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
-        guard let parameters = call.arguments as? Dictionary<String, Any>, let brightness = parameters["brightness"] as? NSNumber else {
+        guard let parameters = call.arguments as? Dictionary<String, Any>,
+              let brightness = parameters["brightness"] as? NSNumber,
+              CFGetTypeID(brightness) != CFBooleanGetTypeID(),
+              !brightness.doubleValue.isNaN else {
             result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
             return
         }
@@ -171,6 +193,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         setScreenBrightness(targetBrightness: clampedBrightness, animated: isAnimate)
         
         applicationScreenBrightness = clampedBrightness
+        isScenePaused = false
         handleApplicationScreenBrightnessChanged(clampedBrightness)
         result(nil)
     }
@@ -179,7 +202,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         // With no override there is nothing to write. Preserve the stream event
         // so reset remains observable without restoring a potentially stale value.
         guard applicationScreenBrightness != nil else {
-            handleApplicationScreenBrightnessChanged(currentScreenBrightness)
+            handleApplicationScreenBrightnessChanged(clampBrightness(currentScreenBrightness))
             result(nil)
             return
         }
@@ -256,30 +279,29 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     }
     
     public func sceneWillResignActive(_ scene: UIScene) {
-        guard isAutoReset else {
+        guard isAutoReset, !isScenePaused else {
             return
         }
         
+        isScenePaused = true
         onApplicationPause()
-        NotificationCenter.default.addObserver(self, selector: #selector(onSystemScreenBrightnessChanged), name: UIScreen.brightnessDidChangeNotification, object: nil)
     }
     
     public func sceneDidBecomeActive(_ scene: UIScene) {
-        guard isAutoReset else {
-            return
+        let wasPaused = isScenePaused
+        isScenePaused = false
+
+        if wasPaused {
+            // This is intentionally refreshed even while an override exists: changes
+            // made in the background become the baseline for the next lifecycle restore.
+            // A quick reactivation during restoration must use its target, not a frame.
+            syncSystemBrightness(systemBrightnessForApplicationOverrideStart())
+            onApplicationResume()
+        } else if applicationScreenBrightness == nil {
+            // Even when isAutoReset is false (so the scene was not paused), sync
+            // any external brightness change made while away when no override is active.
+            syncSystemBrightness(systemBrightnessForApplicationOverrideStart())
         }
-        
-        NotificationCenter.default.removeObserver(self, name: UIScreen.brightnessDidChangeNotification, object: nil)
-        // This is intentionally refreshed even while an override exists: changes
-        // made in the background become the baseline for the next lifecycle restore.
-        // A quick reactivation during restoration must use its target, not a frame.
-        systemScreenBrightness = systemBrightnessForApplicationOverrideStart()
-        handleSystemScreenBrightnessChanged(systemScreenBrightness!)
-        if (applicationScreenBrightness == nil) {
-            handleApplicationScreenBrightnessChanged(systemScreenBrightness!)
-        }
-        
-        onApplicationResume()
     }
     
     public func sceneDidEnterBackground(_ scene: UIScene) {
@@ -290,17 +312,20 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
             return
         }
 
+        suppressBrightnessNotificationUntil = CACurrentMediaTime() + Self.internalWriteNotificationGraceInterval
         (currentScreen ?? UIScreen.main).brightness = brightnessAnimationTargetValue
         finishBrightnessAnimation()
     }
 
     public func sceneDidDisconnect(_ scene: UIScene) {
+        isScenePaused = false
         onApplicationTerminate()
         NotificationCenter.default.removeObserver(self)
         pendingSystemScreenBrightnessRestoration = nil
     }
     
     public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+        isScenePaused = false
         NotificationCenter.default.removeObserver(self)
         pendingSystemScreenBrightnessRestoration = nil
 
@@ -326,7 +351,8 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         let screen = currentScreen ?? UIScreen.main
         if !animated {
             pendingSystemScreenBrightnessRestoration = nil
-            screen.brightness = targetBrightness
+            suppressBrightnessNotificationUntil = CACurrentMediaTime() + Self.internalWriteNotificationGraceInterval
+            screen.brightness = clampBrightness(targetBrightness)
             return
         }
 
@@ -360,6 +386,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     private func finishBrightnessAnimation() {
         brightnessDisplayLink?.invalidate()
         brightnessDisplayLink = nil
+        suppressBrightnessNotificationUntil = CACurrentMediaTime() + Self.internalWriteNotificationGraceInterval
 
         // Clear pending restoration only after the animation that owns it completes.
         if let restorationID = brightnessAnimationRestorationID,
@@ -372,17 +399,40 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     private func clampBrightness(_ brightness: CGFloat) -> CGFloat {
         return min(max(brightness, 0.0), 1.0)
     }
-    
-    @objc private func onSystemScreenBrightnessChanged(notification: Notification) {
-        guard let screenObject = notification.object, let brightness = (screenObject as AnyObject).brightness else {
+
+    private func syncSystemBrightness(_ currentSystemBrightness: CGFloat) {
+        let clampedBrightness = clampBrightness(currentSystemBrightness)
+        let changed = systemScreenBrightness.map { abs($0 - clampedBrightness) >= 0.001 } ?? true
+        systemScreenBrightness = clampedBrightness
+        guard changed else {
             return
         }
-        
-        systemScreenBrightness = brightness
-        handleSystemScreenBrightnessChanged(brightness)
-        if (applicationScreenBrightness == nil) {
-            handleApplicationScreenBrightnessChanged(brightness)
+        handleSystemScreenBrightnessChanged(clampedBrightness)
+        if applicationScreenBrightness == nil {
+            handleApplicationScreenBrightnessChanged(clampedBrightness)
         }
+    }
+    
+    @objc private func onSystemScreenBrightnessChanged(notification: Notification) {
+        // Ignore notifications triggered by our own animations or writes, while
+        // a restoration target is pending, or while focused with an active
+        // application override (when the plugin owns hardware brightness).
+        guard brightnessDisplayLink == nil,
+              pendingSystemScreenBrightnessRestoration == nil,
+              CACurrentMediaTime() >= suppressBrightnessNotificationUntil,
+              isScenePaused || applicationScreenBrightness == nil,
+              let screenObject = notification.object,
+              let brightness = (screenObject as AnyObject).brightness else {
+            return
+        }
+
+        if let activeScreen = currentScreen,
+           let notifScreen = screenObject as? UIScreen,
+           notifScreen !== activeScreen {
+            return
+        }
+
+        syncSystemBrightness(brightness)
     }
     
     func onApplicationPause() {
@@ -431,6 +481,6 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
             return pending.target
         }
 
-        return currentScreenBrightness
+        return clampBrightness(currentScreenBrightness)
     }
 }

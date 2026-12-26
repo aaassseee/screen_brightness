@@ -22,6 +22,9 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     
     var isAutoReset: Bool = true
     var isAnimate: Bool = true
+    var isPaused: Bool = false
+    private var isSystemBrightnessStreamListening: Bool = false
+    private var isApplicationBrightnessStreamListening: Bool = false
     
     var brightnessPollingTimer: Timer?
     
@@ -45,6 +48,22 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     override init() {
         super.init()
         systemScreenBrightness = try? getScreenBrightness()
+
+        systemScreenBrightnessChangedStreamHandler.onListenChanged = { [weak self] isListening in
+            guard let self = self else {
+                return
+            }
+            self.isSystemBrightnessStreamListening = isListening
+            self.updateBrightnessPollingTimer()
+        }
+
+        applicationScreenBrightnessChangedStreamHandler.onListenChanged = { [weak self] isListening in
+            guard let self = self else {
+                return
+            }
+            self.isApplicationBrightnessStreamListening = isListening
+            self.updateBrightnessPollingTimer()
+        }
         
         NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive), name: NSApplication.willResignActiveNotification, object: nil)
         
@@ -57,27 +76,21 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         switch call.method {
         case "getSystemScreenBrightness":
             handleGetSystemScreenBrightnessMethodCall(result: result)
-            break;
 
         case "setSystemScreenBrightness":
             handleSetSystemScreenBrightnessMethodCall(call: call, result: result)
-            break;
 
         case "getApplicationScreenBrightness":
             handleGetApplicationScreenBrightnessMethodCall(result: result)
-            break;
             
         case "setApplicationScreenBrightness":
             handleSetApplicationScreenBrightnessMethodCall(call: call, result: result)
-            break;
             
         case "resetApplicationScreenBrightness":
             handleResetApplicationScreenBrightnessMethodCall(result: result)
-            break;
             
         case "hasApplicationScreenBrightnessChanged":
             handleHasApplicationScreenBrightnessChangedMethodCall(result: result)
-            break;
             
         case "isAutoReset":
             handleIsAutoResetMethodCall(result: result)
@@ -102,11 +115,19 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
 
         default:
             result(FlutterMethodNotImplemented)
-            break;
         }
     }
     
     private func handleGetSystemScreenBrightnessMethodCall(result: FlutterResult) {
+        if applicationScreenBrightness == nil,
+           let current = try? getScreenBrightness() {
+            if systemScreenBrightness == nil {
+                systemScreenBrightness = current
+            }
+            result(current)
+            return
+        }
+
         guard let systemScreenBrightness = systemScreenBrightness else {
             result(FlutterError.init(code: "-11", message: "Could not found system screen brightness value", details: nil))
             return
@@ -116,7 +137,10 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     }
 
     private func handleSetSystemScreenBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
-        guard let parameters = call.arguments as? Dictionary<String, Any>, let brightness = parameters["brightness"] as? NSNumber else {
+        guard let parameters = call.arguments as? Dictionary<String, Any>,
+              let brightness = parameters["brightness"] as? NSNumber,
+              CFGetTypeID(brightness) != CFBooleanGetTypeID(),
+              !brightness.doubleValue.isNaN else {
             result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
             return
         }
@@ -124,12 +148,14 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         let _brightness = Float(brightness.doubleValue)
         let clampedBrightness = clampBrightness(_brightness)
         do {
-            if (applicationScreenBrightness == nil) {
+            if applicationScreenBrightness == nil {
                 try setScreenBrightness(targetBrightness: clampedBrightness)
-                handleApplicationScreenBrightnessChanged(clampedBrightness)
             }
             systemScreenBrightness = clampedBrightness
             handleSystemScreenBrightnessChanged(clampedBrightness)
+            if applicationScreenBrightness == nil {
+                handleApplicationScreenBrightnessChanged(clampedBrightness)
+            }
             result(nil)
         } catch {
             result(FlutterError.init(code: "-1", message: "Unable to change system screen brightness", details: nil))
@@ -145,21 +171,32 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
             let _brightness = try getScreenBrightness()
             result(_brightness)
         } catch {
-            result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
+            result(FlutterError.init(code: "-11", message: "Could not found application screen brightness", details: nil))
         }
     }
     
     private func handleSetApplicationScreenBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
-        guard let parameters = call.arguments as? Dictionary<String, Any>, let brightness = parameters["brightness"] as? NSNumber else {
+        guard let parameters = call.arguments as? Dictionary<String, Any>,
+              let brightness = parameters["brightness"] as? NSNumber,
+              CFGetTypeID(brightness) != CFBooleanGetTypeID(),
+              !brightness.doubleValue.isNaN else {
             result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
             return
         }
         
+        // Capture the current hardware brightness before applying the first
+        // override so external changes made while focused are not lost on reset.
+        if applicationScreenBrightness == nil, let currentSystemBrightness = try? getScreenBrightness() {
+            systemScreenBrightness = currentSystemBrightness
+        }
+
         let _brightness = Float(brightness.doubleValue)
         let clampedBrightness = clampBrightness(_brightness)
         do {
             try setScreenBrightness(targetBrightness: clampedBrightness)
             applicationScreenBrightness = clampedBrightness
+            isPaused = false
+            updateBrightnessPollingTimer()
             handleApplicationScreenBrightnessChanged(clampedBrightness)
             result(nil)
         } catch {
@@ -168,6 +205,14 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     }
     
     private func handleResetApplicationScreenBrightnessMethodCall(result: FlutterResult) {
+        guard applicationScreenBrightness != nil else {
+            if let currentBrightness = (try? getScreenBrightness()) ?? systemScreenBrightness {
+                handleApplicationScreenBrightnessChanged(currentBrightness)
+            }
+            result(nil)
+            return
+        }
+
         guard let brightness = systemScreenBrightness else {
             result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
             return
@@ -179,7 +224,7 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
             handleApplicationScreenBrightnessChanged(brightness)
             result(nil)
         } catch {
-            result(FlutterError.init(code: "-1", message: "Unable to reset screen brightness", details: nil))
+            result(FlutterError.init(code: "-1", message: "Unable to reset application screen brightness", details: nil))
         }
     }
     
@@ -239,7 +284,7 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     }
 
     private func handleCanChangeSystemBrightnessMethodCall(result: FlutterResult) {
-        result(true)
+        result((try? getScreenBrightness()) != nil)
     }
     
     @objc public func applicationWillResignActive(notification: Notification) {
@@ -248,26 +293,20 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         }
         
         onApplicationPause()
-        brightnessPollingTimer = Timer.scheduledTimer(timeInterval: 1, target: self, selector: #selector(getSystemBrightness), userInfo: nil, repeats: true)
+        updateBrightnessPollingTimer()
     }
     
     @objc public func applicationDidBecomeActive(notification: Notification) {
-        guard isAutoReset else {
-            return
+        let wasPaused = isPaused
+        isPaused = false
+        updateBrightnessPollingTimer()
+
+        if wasPaused {
+            syncSystemBrightnessFromHardware()
+            onApplicationResume()
+        } else if applicationScreenBrightness == nil {
+            syncSystemBrightnessFromHardware()
         }
-        
-        brightnessPollingTimer?.invalidate()
-        brightnessPollingTimer = nil
-        
-        if let _systemScreenBrightness = try? getScreenBrightness() {
-            systemScreenBrightness = _systemScreenBrightness
-            handleSystemScreenBrightnessChanged(systemScreenBrightness!)
-            if (applicationScreenBrightness == nil) {
-                handleApplicationScreenBrightnessChanged(systemScreenBrightness!)
-            }
-        }
-        
-        onApplicationResume()
     }
     
     @objc public func applicationWillTerminate(notification: Notification) {
@@ -279,11 +318,15 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     }
     
     deinit {
+        onApplicationPause()
         NotificationCenter.default.removeObserver(self)
+        brightnessPollingTimer?.invalidate()
+        brightnessPollingTimer = nil
         
         methodChannel?.setMethodCallHandler(nil)
         applicationScreenBrightnessChangedEventChannel?.setStreamHandler(nil)
         systemScreenBrightnessChangedEventChannel?.setStreamHandler(nil)
+        autoBrightnessChangedEventChannel?.setStreamHandler(nil)
     }
     
     @discardableResult private func getIODisplayConnectServices(iterator: inout io_iterator_t) throws -> kern_return_t {
@@ -303,29 +346,46 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     
     private func getScreenBrightness() throws -> Float {
         var brightness: Float = 0.0
-        
-        var service: io_object_t = 1
         var iterator: io_iterator_t = 0
         try getIODisplayConnectServices(iterator: &iterator)
+        defer { IOObjectRelease(iterator) }
         
+        var foundService = false
+        var service = IOIteratorNext(iterator)
         while service != 0 {
-            service = IOIteratorNext(iterator)
-            IODisplayGetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, &brightness)
+            var serviceBrightness: Float = 0.0
+            if IODisplayGetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, &serviceBrightness) == kIOReturnSuccess {
+                brightness = serviceBrightness
+                foundService = true
+            }
             IOObjectRelease(service)
+            service = IOIteratorNext(iterator)
         }
         
-        return brightness
+        guard foundService else {
+            throw ScreenBrightnessError.serviceMissing
+        }
+        
+        return clampBrightness(brightness)
     }
     
     private func setScreenBrightness(targetBrightness: Float) throws {
-        var service: io_object_t = 1
         var iterator: io_iterator_t = 0
         try getIODisplayConnectServices(iterator: &iterator)
+        defer { IOObjectRelease(iterator) }
         
+        var foundService = false
+        var service = IOIteratorNext(iterator)
         while service != 0 {
-            service = IOIteratorNext(iterator)
-            IODisplaySetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, targetBrightness)
+            if IODisplaySetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, targetBrightness) == kIOReturnSuccess {
+                foundService = true
+            }
             IOObjectRelease(service)
+            service = IOIteratorNext(iterator)
+        }
+
+        guard foundService else {
+            throw ScreenBrightnessError.serviceMissing
         }
     }
 
@@ -333,24 +393,59 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         return min(max(brightness, 0.0), 1.0)
     }
 
-    @objc private func getSystemBrightness(_: Timer) {
-        guard let brightness = try? getScreenBrightness(), systemScreenBrightness != brightness else {
+    private func updateBrightnessPollingTimer() {
+        let shouldPoll = isSystemBrightnessStreamListening || isApplicationBrightnessStreamListening
+        if shouldPoll {
+            if brightnessPollingTimer == nil {
+                brightnessPollingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                    self?.pollSystemBrightness()
+                }
+            }
+        } else {
+            brightnessPollingTimer?.invalidate()
+            brightnessPollingTimer = nil
+        }
+    }
+
+    private func syncSystemBrightnessFromHardware() {
+        guard let brightness = try? getScreenBrightness() else {
             return
         }
 
+        let changed = systemScreenBrightness.map { abs($0 - brightness) >= 0.001 } ?? true
         systemScreenBrightness = brightness
+        guard changed else {
+            return
+        }
+
         handleSystemScreenBrightnessChanged(brightness)
-        if (applicationScreenBrightness == nil) {
+        if applicationScreenBrightness == nil {
             handleApplicationScreenBrightnessChanged(brightness)
         }
     }
 
-    func onApplicationPause() {
-        guard let systemScreenBrightness = systemScreenBrightness else {
+    private func pollSystemBrightness() {
+        guard isPaused || applicationScreenBrightness == nil else {
             return
         }
 
-        try! setScreenBrightness(targetBrightness: systemScreenBrightness)
+        syncSystemBrightnessFromHardware()
+    }
+
+    func onApplicationPause() {
+        guard !isPaused else {
+            return
+        }
+
+        if applicationScreenBrightness != nil, let systemScreenBrightness = systemScreenBrightness {
+            do {
+                try setScreenBrightness(targetBrightness: systemScreenBrightness)
+            } catch {
+                return
+            }
+        }
+
+        isPaused = true
     }
 
     func onApplicationResume() {
@@ -358,6 +453,6 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
             return
         }
 
-        try! setScreenBrightness(targetBrightness: applicationScreenBrightness)
+        try? setScreenBrightness(targetBrightness: applicationScreenBrightness)
     }
 }

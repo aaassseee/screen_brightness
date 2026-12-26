@@ -254,6 +254,78 @@ class ScreenBrightnessIosPluginTests: XCTestCase {
         waitForExpectations(timeout: 1.0)
     }
 
+    func testSetSystemScreenBrightness_NaNArgument_ReturnsError() {
+        let expectation = self.expectation(description: "result called")
+        let result: FlutterResult = { value in
+            guard let error = value as? FlutterError else {
+                XCTFail("Expected FlutterError")
+                expectation.fulfill()
+                return
+            }
+            XCTAssertEqual(error.code, "-2")
+            expectation.fulfill()
+        }
+
+        let call = FlutterMethodCall(methodName: "setSystemScreenBrightness", arguments: ["brightness": Double.nan])
+        plugin.handle(call, result: result)
+
+        waitForExpectations(timeout: 1.0)
+    }
+
+    func testSetApplicationScreenBrightness_NaNArgument_ReturnsError() {
+        let expectation = self.expectation(description: "result called")
+        let result: FlutterResult = { value in
+            guard let error = value as? FlutterError else {
+                XCTFail("Expected FlutterError")
+                expectation.fulfill()
+                return
+            }
+            XCTAssertEqual(error.code, "-2")
+            expectation.fulfill()
+        }
+
+        let call = FlutterMethodCall(methodName: "setApplicationScreenBrightness", arguments: ["brightness": Double.nan])
+        plugin.handle(call, result: result)
+
+        waitForExpectations(timeout: 1.0)
+    }
+
+    func testSetSystemScreenBrightness_BoolArgument_ReturnsError() {
+        let expectation = self.expectation(description: "result called")
+        let result: FlutterResult = { value in
+            guard let error = value as? FlutterError else {
+                XCTFail("Expected FlutterError")
+                expectation.fulfill()
+                return
+            }
+            XCTAssertEqual(error.code, "-2")
+            expectation.fulfill()
+        }
+
+        let call = FlutterMethodCall(methodName: "setSystemScreenBrightness", arguments: ["brightness": true])
+        plugin.handle(call, result: result)
+
+        waitForExpectations(timeout: 1.0)
+    }
+
+    func testSetApplicationScreenBrightness_BoolArgument_ReturnsError() {
+        let expectation = self.expectation(description: "result called")
+        let result: FlutterResult = { value in
+            guard let error = value as? FlutterError else {
+                XCTFail("Expected FlutterError")
+                expectation.fulfill()
+                return
+            }
+            XCTAssertEqual(error.code, "-2")
+            expectation.fulfill()
+        }
+
+        let call = FlutterMethodCall(methodName: "setApplicationScreenBrightness", arguments: ["brightness": false])
+        plugin.handle(call, result: result)
+
+        waitForExpectations(timeout: 1.0)
+    }
+
     func testResetApplicationScreenBrightness_WithSystemBrightnessSet_Succeeds() {
         let expectation = self.expectation(description: "result called")
         let result: FlutterResult = { value in
@@ -282,6 +354,15 @@ class ScreenBrightnessIosPluginTests: XCTestCase {
 }
 
 // MARK: - Brightness restoration regression tests
+
+// Minimal fake screen object for posting UIScreen.brightnessDidChangeNotification in tests.
+private final class FakeBrightnessScreen: NSObject {
+    @objc var brightness: CGFloat
+
+    init(brightness: CGFloat) {
+        self.brightness = brightness
+    }
+}
 
 // Records native writes without changing the simulator/device brightness.
 class RecordingScreenBrightnessIosPlugin: ScreenBrightnessIosPlugin {
@@ -498,5 +579,98 @@ class ScreenBrightnessIosPluginRestorationTests: XCTestCase {
 
         XCTAssertNil(plugin.applicationScreenBrightness)
         XCTAssertEqual(plugin.brightnessWrites, [0.3])
+    }
+
+    func testGetSystemScreenBrightnessWithoutOverrideReadsLiveValue() {
+        plugin.systemScreenBrightness = 0.2
+        plugin.simulatedScreenBrightness = 0.75
+
+        var returnedValue: CGFloat?
+        plugin.handle(FlutterMethodCall(methodName: "getSystemScreenBrightness", arguments: nil)) {
+            returnedValue = $0 as? CGFloat
+        }
+
+        XCTAssertEqual(returnedValue ?? -1, 0.75, accuracy: 0.001)
+    }
+
+    func testGetSystemScreenBrightnessDuringPendingRestoreReturnsRestoreTarget() {
+        plugin.simulatedScreenBrightness = 0.6
+        plugin.applicationScreenBrightness = 1.0
+        plugin.systemScreenBrightness = 0.2
+
+        plugin.handle(FlutterMethodCall(methodName: "resetApplicationScreenBrightness", arguments: nil)) {
+            XCTAssertNil($0)
+        }
+
+        var returnedValue: CGFloat?
+        plugin.handle(FlutterMethodCall(methodName: "getSystemScreenBrightness", arguments: nil)) {
+            returnedValue = $0 as? CGFloat
+        }
+
+        XCTAssertEqual(returnedValue ?? -1, 0.2, accuracy: 0.001)
+    }
+
+    func testForegroundNotificationUpdatesStreamsWithoutOverrideAndDoesNotWrite() {
+        plugin.systemScreenBrightness = 0.2
+        var systemEvents: [Double] = []
+        var applicationEvents: [Double] = []
+        _ = plugin.systemScreenBrightnessChangedStreamHandler.onListen(withArguments: nil) {
+            if let value = $0 as? Double { systemEvents.append(value) }
+        }
+        _ = plugin.applicationScreenBrightnessChangedStreamHandler.onListen(withArguments: nil) {
+            if let value = $0 as? Double { applicationEvents.append(value) }
+        }
+
+        NotificationCenter.default.post(
+            name: UIScreen.brightnessDidChangeNotification,
+            object: FakeBrightnessScreen(brightness: 0.75)
+        )
+
+        XCTAssertEqual(plugin.systemScreenBrightness ?? -1, 0.75, accuracy: 0.001)
+        XCTAssertEqual(systemEvents.count, 1)
+        XCTAssertEqual(systemEvents[0], 0.75, accuracy: 0.001)
+        XCTAssertEqual(applicationEvents.count, 1)
+        XCTAssertEqual(applicationEvents[0], 0.75, accuracy: 0.001)
+        XCTAssertTrue(plugin.brightnessWrites.isEmpty)
+    }
+
+    func testForegroundNotificationIgnoredWhileOverrideActive() {
+        plugin.systemScreenBrightness = 0.2
+        plugin.applicationScreenBrightness = 0.9
+        var systemEvents: [Double] = []
+        _ = plugin.systemScreenBrightnessChangedStreamHandler.onListen(withArguments: nil) {
+            if let value = $0 as? Double { systemEvents.append(value) }
+        }
+
+        NotificationCenter.default.post(
+            name: UIScreen.brightnessDidChangeNotification,
+            object: FakeBrightnessScreen(brightness: 0.9)
+        )
+
+        XCTAssertEqual(plugin.systemScreenBrightness ?? -1, 0.2, accuracy: 0.001)
+        XCTAssertTrue(systemEvents.isEmpty)
+    }
+
+    func testForegroundNotificationIgnoredDuringPendingRestoration() {
+        plugin.simulatedScreenBrightness = 0.6
+        plugin.applicationScreenBrightness = 1.0
+        plugin.systemScreenBrightness = 0.2
+
+        plugin.handle(FlutterMethodCall(methodName: "resetApplicationScreenBrightness", arguments: nil)) {
+            XCTAssertNil($0)
+        }
+
+        var systemEvents: [Double] = []
+        _ = plugin.systemScreenBrightnessChangedStreamHandler.onListen(withArguments: nil) {
+            if let value = $0 as? Double { systemEvents.append(value) }
+        }
+
+        NotificationCenter.default.post(
+            name: UIScreen.brightnessDidChangeNotification,
+            object: FakeBrightnessScreen(brightness: 0.6)
+        )
+
+        XCTAssertEqual(plugin.systemScreenBrightness ?? -1, 0.2, accuracy: 0.001)
+        XCTAssertTrue(systemEvents.isEmpty)
     }
 }

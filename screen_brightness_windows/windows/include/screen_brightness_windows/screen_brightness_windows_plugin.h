@@ -10,9 +10,13 @@
 #include <flutter/plugin_registrar_windows.h>
 #include <flutter/standard_method_codec.h>
 
+#include <chrono>
+#include <condition_variable>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <sstream>
+#include <thread>
 #include <highlevelmonitorconfigurationapi.h>
 
 #include "screen_brightness_changed_stream_handler.h"
@@ -33,11 +37,25 @@ namespace screen_brightness
 
 		HWND window_handler_ = nullptr;
 
-        int window_proc_id_ = -1;
+		HWND ui_top_level_window_ = nullptr;
+
+		HMONITOR current_monitor_ = nullptr;
+
+		int window_proc_id_ = -1;
+
+		UINT brightness_polled_message_ = 0;
+
+		std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> method_channel_;
+
+		std::unique_ptr<flutter::EventChannel<flutter::EncodableValue>> system_screen_brightness_changed_event_channel_;
 
 		ScreenBrightnessChangedStreamHandler* system_screen_brightness_changed_stream_handler_ = nullptr;
 
+		std::unique_ptr<flutter::EventChannel<flutter::EncodableValue>> application_screen_brightness_changed_event_channel_;
+
 		ScreenBrightnessChangedStreamHandler* application_screen_brightness_changed_stream_handler_ = nullptr;
+
+		std::unique_ptr<flutter::EventChannel<flutter::EncodableValue>> auto_brightness_changed_event_channel_;
 
 		ScreenBrightnessChangedStreamHandler* auto_brightness_changed_stream_handler_ = nullptr;
 
@@ -45,25 +63,62 @@ namespace screen_brightness
 
 		long maximum_screen_brightness_ = -1;
 
-		long system_screen_brightness_ = -1;
+		double system_screen_brightness_ = -1.0;
 
-		long application_screen_brightness_ = -1;
+		double application_screen_brightness_ = -1.0;
 
 		bool is_auto_reset_ = true;
 
 		bool is_animate_ = true;
 
+		bool is_paused_ = false;
+
+		bool is_system_brightness_stream_listening_ = false;
+
+		bool is_application_brightness_stream_listening_ = false;
+
+		// Serializes Dxva2 physical monitor I/O across the UI thread and the
+		// background brightness polling thread. Never acquired while holding
+		// poll_mutex_, and poll_mutex_ is never acquired while holding this.
+		std::mutex monitor_io_mutex_;
+
+		std::mutex poll_mutex_;
+
+		std::condition_variable poll_cv_;
+
+		std::thread poll_thread_;
+
+		bool poll_stop_ = false;
+
+		bool poll_skip_hardware_ = false;
+
+		HWND poll_window_handler_ = nullptr;
+
+		HWND poll_top_level_window_ = nullptr;
+
+		std::chrono::steady_clock::time_point last_write_time_{};
+
+		bool has_pending_polled_brightness_ = false;
+
+		long pending_polled_min_ = -1;
+
+		long pending_polled_current_ = -1;
+
+		long pending_polled_max_ = -1;
+
+		HMONITOR pending_polled_monitor_ = nullptr;
+
 		// Called when a method is called on this plugin's channel from Dart.
 		void HandleMethodCall(const flutter::MethodCall<flutter::EncodableValue>& method_call,
 			std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
-		void HandleGetSystemScreenBrightnessMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) const;
+		void HandleGetSystemScreenBrightnessMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
 		void HandleSetSystemScreenBrightnessMethodCall(
 			const flutter::MethodCall<flutter::EncodableValue>& call,
 			std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
-		void HandleSystemScreenBrightnessChanged(long brightness);
+		void HandleSystemScreenBrightnessChanged(double brightness);
 
 		void HandleGetApplicationScreenBrightnessMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
@@ -73,7 +128,7 @@ namespace screen_brightness
 
 		void HandleResetApplicationScreenBrightnessMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
-		void HandleApplicationScreenBrightnessChanged(long brightness);
+		void HandleApplicationScreenBrightnessChanged(double brightness);
 
 		void HandleHasApplicationScreenBrightnessChangedMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) const;
 
@@ -109,11 +164,33 @@ namespace screen_brightness
 
 		void GetScreenBrightness(long& minimum_screen_brightness, long& screen_brightness, long& maximum_screen_brightness);
 
+		bool TryReadMonitorBrightness(HWND hwnd, long& minimum_screen_brightness, long& screen_brightness, long& maximum_screen_brightness, HMONITOR& monitor_handler);
+
 		void SetScreenBrightness(long screen_brightness);
+
+		[[nodiscard]] bool HasValidBrightnessRange() const;
+
+		bool EnsureBrightnessRange();
 
 		[[nodiscard]] double GetScreenBrightnessPercentage(long screen_brightness) const;
 
 		[[nodiscard]] long GetScreenBrightnessValueByPercentage(double percentage) const;
+
+		void UpdateBrightnessPolling();
+
+		void StartBrightnessPolling();
+
+		void StopBrightnessPolling();
+
+		void UpdatePollFlags();
+
+		void RecordHardwareWrite();
+
+		void BrightnessPollLoop();
+
+		void HandleBrightnessPolledMessage();
+
+		void SyncSystemBrightnessFromHardware();
 
 		void OnApplicationPause();
 

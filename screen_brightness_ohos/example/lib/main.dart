@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
@@ -130,8 +132,7 @@ class _ControllerPageState extends State<ControllerPage> {
       await ScreenBrightnessPlatform.instance
           .setSystemScreenBrightness(brightness);
     } catch (e) {
-      debugPrint(e.toString());
-      throw 'Failed to set system brightness';
+      debugPrint('Failed to set system brightness: $e');
     }
   }
 
@@ -140,8 +141,7 @@ class _ControllerPageState extends State<ControllerPage> {
       await ScreenBrightnessPlatform.instance
           .setApplicationScreenBrightness(brightness);
     } catch (e) {
-      debugPrint(e.toString());
-      throw 'Failed to set application brightness';
+      debugPrint('Failed to set application brightness: $e');
     }
   }
 
@@ -150,8 +150,7 @@ class _ControllerPageState extends State<ControllerPage> {
       await ScreenBrightnessPlatform.instance
           .resetApplicationScreenBrightness();
     } catch (e) {
-      debugPrint(e.toString());
-      throw 'Failed to reset application brightness';
+      debugPrint('Failed to reset application brightness: $e');
     }
   }
 
@@ -340,6 +339,7 @@ class _SettingPageState extends State<SettingPage> {
   bool isAnimate = true;
   bool canChangeSystemBrightness = true;
   bool? isAutoBrightness;
+  StreamSubscription<bool>? autoBrightnessSubscription;
 
   @override
   void initState() {
@@ -348,10 +348,29 @@ class _SettingPageState extends State<SettingPage> {
     getIsAnimateSetting();
     getCanChangeSystemBrightness();
     getIsAutoBrightnessSetting();
+    autoBrightnessSubscription = ScreenBrightnessPlatform
+        .instance.onAutoBrightnessChanged
+        .listen((value) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        isAutoBrightness = value;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    autoBrightnessSubscription?.cancel();
+    super.dispose();
   }
 
   Future<void> getIsAutoResetSetting() async {
     final isAutoReset = await ScreenBrightnessPlatform.instance.isAutoReset;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.isAutoReset = isAutoReset;
     });
@@ -359,6 +378,9 @@ class _SettingPageState extends State<SettingPage> {
 
   Future<void> getIsAnimateSetting() async {
     final isAnimate = await ScreenBrightnessPlatform.instance.isAnimate;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.isAnimate = isAnimate;
     });
@@ -367,6 +389,9 @@ class _SettingPageState extends State<SettingPage> {
   Future<void> getCanChangeSystemBrightness() async {
     final canChangeSystemBrightness =
         await ScreenBrightnessPlatform.instance.canChangeSystemBrightness;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.canChangeSystemBrightness = canChangeSystemBrightness;
     });
@@ -375,6 +400,9 @@ class _SettingPageState extends State<SettingPage> {
   Future<void> getIsAutoBrightnessSetting() async {
     final isAutoBrightness =
         await ScreenBrightnessPlatform.instance.isAutoBrightness;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       this.isAutoBrightness = isAutoBrightness;
     });
@@ -430,7 +458,7 @@ class _SettingPageState extends State<SettingPage> {
             title: const Text('Can change system brightness'),
             trailing: Switch(
               value: canChangeSystemBrightness,
-              onChanged: (value) {},
+              onChanged: null,
             ),
           ),
         ],
