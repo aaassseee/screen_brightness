@@ -255,7 +255,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     }
     
     public func sceneWillResignActive(_ scene: UIScene) {
-        guard isAutoReset else {
+        guard isAutoReset, !isScenePaused else {
             return
         }
         

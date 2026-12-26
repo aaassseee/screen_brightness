@@ -322,7 +322,9 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         var foundService = false
         var service = IOIteratorNext(iterator)
         while service != 0 {
-            if IODisplayGetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, &brightness) == kIOReturnSuccess {
+            var serviceBrightness: Float = 0.0
+            if IODisplayGetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, &serviceBrightness) == kIOReturnSuccess {
+                brightness = serviceBrightness
                 foundService = true
             }
             IOObjectRelease(service)
