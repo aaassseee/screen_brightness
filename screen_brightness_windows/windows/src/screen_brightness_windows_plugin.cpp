@@ -275,7 +275,7 @@ namespace screen_brightness
 			{
 				HandleApplicationScreenBrightnessChanged(applied_brightness);
 			}
-			result->Success(nullptr);
+			result->Success();
 		}
 		catch (const std::exception& exception)
 		{
@@ -370,7 +370,7 @@ namespace screen_brightness
 			application_screen_brightness_ = applied_brightness;
 			is_paused_ = false;
 			HandleApplicationScreenBrightnessChanged(applied_brightness);
-			result->Success(nullptr);
+			result->Success();
 		}
 		catch (const std::exception& exception)
 		{
@@ -406,7 +406,7 @@ namespace screen_brightness
 			{
 				HandleApplicationScreenBrightnessChanged(current_brightness);
 			}
-			result->Success(nullptr);
+			result->Success();
 			return;
 		}
 
@@ -428,7 +428,7 @@ namespace screen_brightness
 
 			application_screen_brightness_ = -1.0;
 			HandleApplicationScreenBrightnessChanged(system_screen_brightness_);
-			result->Success(nullptr);
+			result->Success();
 		}
 		catch (const std::exception& exception)
 		{
@@ -467,14 +467,14 @@ namespace screen_brightness
 		}
 
 		is_auto_reset_ = *is_auto_reset;
-		result->Success(nullptr);
+		result->Success();
 	}
 
 	void ScreenBrightnessWindowsPlugin::HandleIsAutoBrightnessMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
 		// Windows does not expose a simple API for adaptive brightness across all systems in this plugin.
 		// Return null to indicate the setting is unknown/unsupported.
-		result->Success(nullptr);
+		result->Success();
 	}
 
 	void ScreenBrightnessWindowsPlugin::HandleSetAutoBrightnessMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call, const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
@@ -506,7 +506,7 @@ namespace screen_brightness
 		}
 
 		is_animate_ = *is_animate;
-		result->Success(nullptr);
+		result->Success();
 	}
 
 	void ScreenBrightnessWindowsPlugin::HandleCanChangeSystemBrightnessMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
