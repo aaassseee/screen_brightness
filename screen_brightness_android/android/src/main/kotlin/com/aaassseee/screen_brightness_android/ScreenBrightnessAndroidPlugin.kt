@@ -1,15 +1,20 @@
 package com.aaassseee.screen_brightness_android
 
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
+import androidx.annotation.RequiresApi
 import com.aaassseee.screen_brightness_android.stream_handler.ScreenBrightnessChangedStreamHandler
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -39,6 +44,10 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
 
     private var activity: Activity? = null
 
+    private var registeredApplication: Application? = null
+
+    private var removeWindowFocusListener: (() -> Unit)? = null
+
     private lateinit var systemScreenBrightnessChangedEventChannel: EventChannel
 
     private var systemScreenBrightnessChangedStreamHandler: ScreenBrightnessChangedStreamHandler? = null
@@ -54,22 +63,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     private val contextObserver: ContentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             super.onChange(selfChange)
-            context?.let {
-                try {
-                    val newBrightness = getSystemScreenBrightness(it)
-                    val previousBrightness = systemScreenBrightness
-                    if (previousBrightness != null && abs(newBrightness - previousBrightness) < 1e-4f) {
-                        return
-                    }
-                    systemScreenBrightness = newBrightness
-                    systemScreenBrightnessChangedStreamHandler?.addScreenBrightnessToEventSink(newBrightness.toDouble())
-                    if (applicationScreenBrightness == null) {
-                        applicationScreenBrightnessChangedStreamHandler?.addScreenBrightnessToEventSink(newBrightness.toDouble())
-                    }
-                } catch (e: Settings.SettingNotFoundException) {
-                    e.printStackTrace()
-                }
-            }
+            context?.let { syncSystemBrightness(it) }
         }
     }
 
@@ -81,14 +75,37 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     private val autoBrightnessObserver: ContentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             super.onChange(selfChange)
-            val ctx = context ?: return
-            val isAutoBrightness = getAutoBrightness(ctx) ?: return
-            if (lastAutoBrightness == isAutoBrightness) {
-                return
+            context?.let {
+                syncAutoBrightness(it)
+                syncSystemBrightness(it)
             }
-            lastAutoBrightness = isAutoBrightness
-            autoBrightnessChangedStreamHandler?.addAutoBrightnessToEventSink(isAutoBrightness)
         }
+    }
+
+    /**
+     * Re-syncs system brightness and auto-brightness when the activity returns
+     * to the foreground, because Android 11+ (e.g. Cached App Freezer) may defer
+     * or drop [ContentObserver] callbacks while the app is backgrounded.
+     */
+    private val activityLifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+
+        override fun onActivityStarted(activity: Activity) {}
+
+        override fun onActivityResumed(activity: Activity) {
+            if (activity === this@ScreenBrightnessAndroidPlugin.activity) {
+                attachWindowFocusListenerIfReady(activity)
+                syncExternalSettings()
+            }
+        }
+
+        override fun onActivityPaused(activity: Activity) {}
+
+        override fun onActivityStopped(activity: Activity) {}
+
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+
+        override fun onActivityDestroyed(activity: Activity) {}
     }
 
     /**
@@ -143,25 +160,20 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
         )
 
         maximumScreenBrightness = getScreenMaximumBrightness(flutterPluginBinding.applicationContext)
-        try {
-            systemScreenBrightness = getSystemScreenBrightness(flutterPluginBinding.applicationContext)
-        } catch (e: Settings.SettingNotFoundException) {
-            e.printStackTrace()
-            systemScreenBrightness = null
-        }
+        systemScreenBrightness = readSystemScreenBrightness(flutterPluginBinding.applicationContext)
 
         context = flutterPluginBinding.applicationContext
         lastAutoBrightness = getAutoBrightness(flutterPluginBinding.applicationContext)
         flutterPluginBinding.applicationContext.contentResolver.registerContentObserver(
             Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
-            false,
+            true,
             contextObserver,
         )
         // Auto brightness is toggled from the system settings or the quick
         // settings tile, so the setting has to be observed on its own.
         flutterPluginBinding.applicationContext.contentResolver.registerContentObserver(
             Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
-            false,
+            true,
             autoBrightnessObserver,
         )
         systemScreenBrightnessChangedStreamHandler = ScreenBrightnessChangedStreamHandler(null)
@@ -175,8 +187,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
-        activity = binding.activity
-        applicationScreenBrightness?.let { setWindowsAttributesBrightness(it) }
+        attachToActivity(binding)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -199,18 +210,13 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     }
 
     private fun handleGetSystemScreenBrightnessMethodCall(result: MethodChannel.Result) {
-        val current = systemScreenBrightness ?: context?.let {
-            try {
-                getSystemScreenBrightness(it).also { value ->
-                    systemScreenBrightness = value
-                }
-            } catch (_: Settings.SettingNotFoundException) {
-                null
-            }
-        }
+        val current = context?.let { readSystemScreenBrightness(it) } ?: systemScreenBrightness
         if (current == null) {
             result.error("-11", "Could not found system screen brightness value", null)
             return
+        }
+        if (systemScreenBrightness == null) {
+            systemScreenBrightness = current
         }
         result.success(current)
     }
@@ -317,14 +323,11 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             applicationScreenBrightness = null
         }
 
-        val currentBrightness = systemScreenBrightness ?: try {
-            getSystemScreenBrightness(act.applicationContext).also { value ->
-                systemScreenBrightness = value
-            }
-        } catch (_: Settings.SettingNotFoundException) {
-            null
-        }
+        val currentBrightness = readSystemScreenBrightness(act.applicationContext) ?: systemScreenBrightness
         if (currentBrightness != null) {
+            if (systemScreenBrightness == null) {
+                systemScreenBrightness = currentBrightness
+            }
             handleApplicationScreenBrightnessChanged(currentBrightness)
         }
         result.success(null)
@@ -431,22 +434,23 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
-        activity = null
+        detachFromActivity()
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
-        activity = binding.activity
-        applicationScreenBrightness?.let { setWindowsAttributesBrightness(it) }
+        attachToActivity(binding)
     }
 
     override fun onDetachedFromActivity() {
-        activity = null
+        detachFromActivity()
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        detachFromActivity()
         context?.contentResolver?.unregisterContentObserver(contextObserver)
         context?.contentResolver?.unregisterContentObserver(autoBrightnessObserver)
         context = null
+        systemScreenBrightness = null
         lastAutoBrightness = null
         methodChannel.setMethodCallHandler(null)
         systemScreenBrightnessChangedEventChannel.setStreamHandler(null)
@@ -455,6 +459,91 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
         applicationScreenBrightnessChangedStreamHandler = null
         autoBrightnessChangedEventChannel.setStreamHandler(null)
         autoBrightnessChangedStreamHandler = null
+    }
+
+    private fun attachToActivity(binding: ActivityPluginBinding) {
+        detachFromActivity()
+        val act = binding.activity
+        activity = act
+        act.application?.let { app ->
+            app.registerActivityLifecycleCallbacks(activityLifecycleCallbacks)
+            registeredApplication = app
+        }
+        attachWindowFocusListenerIfReady(act)
+        applicationScreenBrightness?.let { setWindowsAttributesBrightness(it) }
+        syncExternalSettings()
+    }
+
+    private fun detachFromActivity() {
+        removeWindowFocusListener?.invoke()
+        removeWindowFocusListener = null
+        registeredApplication?.unregisterActivityLifecycleCallbacks(activityLifecycleCallbacks)
+        registeredApplication = null
+        activity = null
+    }
+
+    private fun attachWindowFocusListenerIfReady(act: Activity) {
+        if (removeWindowFocusListener != null) {
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.JELLY_BEAN_MR2) {
+            return
+        }
+        // Use peekDecorView() so we never install the decor view prematurely during Activity.onCreate.
+        val decorView = act.window?.peekDecorView() ?: return
+        removeWindowFocusListener = attachWindowFocusListener(decorView)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.JELLY_BEAN_MR2)
+    private fun attachWindowFocusListener(decorView: View): () -> Unit {
+        val listener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+            if (hasFocus) {
+                syncExternalSettings()
+            }
+        }
+        decorView.viewTreeObserver.addOnWindowFocusChangeListener(listener)
+        return {
+            val observer = decorView.viewTreeObserver
+            if (observer.isAlive) {
+                observer.removeOnWindowFocusChangeListener(listener)
+            }
+        }
+    }
+
+    private fun syncExternalSettings() {
+        val ctx = context ?: return
+        syncSystemBrightness(ctx)
+        syncAutoBrightness(ctx)
+    }
+
+    private fun syncSystemBrightness(context: Context) {
+        val newBrightness = readSystemScreenBrightness(context) ?: return
+        val previousBrightness = systemScreenBrightness
+        if (previousBrightness != null && abs(newBrightness - previousBrightness) < 1e-4f) {
+            return
+        }
+        systemScreenBrightness = newBrightness
+        handleSystemScreenBrightnessChanged(newBrightness)
+        if (applicationScreenBrightness == null) {
+            handleApplicationScreenBrightnessChanged(newBrightness)
+        }
+    }
+
+    private fun syncAutoBrightness(context: Context) {
+        val isAutoBrightness = getAutoBrightness(context) ?: return
+        if (lastAutoBrightness == isAutoBrightness) {
+            return
+        }
+        lastAutoBrightness = isAutoBrightness
+        autoBrightnessChangedStreamHandler?.addAutoBrightnessToEventSink(isAutoBrightness)
+    }
+
+    private fun readSystemScreenBrightness(context: Context): Float? {
+        return try {
+            getSystemScreenBrightness(context)
+        } catch (_: Settings.SettingNotFoundException) {
+            null
+        }
     }
 
     private fun getSystemScreenBrightness(context: Context): Float {
