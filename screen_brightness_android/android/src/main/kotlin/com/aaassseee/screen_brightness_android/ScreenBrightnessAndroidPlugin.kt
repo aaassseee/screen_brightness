@@ -20,6 +20,7 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import java.lang.reflect.Field
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.core.net.toUri
 
 /**
@@ -209,16 +210,20 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
         }
 
         val clampedBrightness = clampBrightness(brightness)
-        val isSet = setSystemScreenBrightness(context, clampedBrightness)
+        val targetInt = (maximumScreenBrightness * clampedBrightness)
+            .roundToInt()
+            .coerceIn(0, maximumScreenBrightness.toInt())
+        val isSet = setSystemScreenBrightness(context, targetInt)
         if (!isSet) {
             result.error("-1", "Unable to change system screen brightness", null)
             return
         }
 
-        systemScreenBrightness = clampedBrightness
-        handleSystemScreenBrightnessChanged(clampedBrightness)
+        val appliedBrightness = clampBrightness(targetInt / maximumScreenBrightness)
+        systemScreenBrightness = appliedBrightness
+        handleSystemScreenBrightnessChanged(appliedBrightness)
         if (applicationScreenBrightness == null) {
-            handleApplicationScreenBrightnessChanged(clampedBrightness)
+            handleApplicationScreenBrightnessChanged(appliedBrightness)
         }
         result.success(null)
     }
@@ -437,7 +442,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
         )
     }
 
-    private fun setSystemScreenBrightness(context: Context, brightness: Float): Boolean {
+    private fun setSystemScreenBrightness(context: Context, brightnessValue: Int): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (!canWriteSystemSetting(context)) {
                 // Request permission via system settings
@@ -453,7 +458,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
         }
 
         return Settings.System.putInt(
-            context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (maximumScreenBrightness * brightness).toInt()
+            context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, brightnessValue
         )
     }
 

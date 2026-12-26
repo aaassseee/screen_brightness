@@ -20,6 +20,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     
     var isAutoReset: Bool = true
     var isAnimate: Bool = true
+    private var isScenePaused: Bool = false
     
     // CADisplayLink-based brightness animation. It replaced the previous
     // Thread.sleep + OperationQueue implementation, which could stop short of the
@@ -168,6 +169,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         setScreenBrightness(targetBrightness: clampedBrightness, animated: isAnimate)
         
         applicationScreenBrightness = clampedBrightness
+        isScenePaused = false
         handleApplicationScreenBrightnessChanged(clampedBrightness)
         result(nil)
     }
@@ -257,6 +259,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
             return
         }
         
+        isScenePaused = true
         onApplicationPause()
         NotificationCenter.default.addObserver(self, selector: #selector(onSystemScreenBrightnessChanged), name: UIScreen.brightnessDidChangeNotification, object: nil)
     }
@@ -267,6 +270,10 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         }
         
         NotificationCenter.default.removeObserver(self, name: UIScreen.brightnessDidChangeNotification, object: nil)
+        guard isScenePaused else {
+            return
+        }
+        isScenePaused = false
         // This is intentionally refreshed even while an override exists: changes
         // made in the background become the baseline for the next lifecycle restore.
         // A quick reactivation during restoration must use its target, not a frame.
@@ -293,12 +300,14 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     }
 
     public func sceneDidDisconnect(_ scene: UIScene) {
+        isScenePaused = false
         onApplicationTerminate()
         NotificationCenter.default.removeObserver(self)
         pendingSystemScreenBrightnessRestoration = nil
     }
     
     public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+        isScenePaused = false
         NotificationCenter.default.removeObserver(self)
         pendingSystemScreenBrightnessRestoration = nil
 

@@ -115,6 +115,8 @@ namespace screen_brightness
 
 		[[nodiscard]] bool HasValidBrightnessRange() const;
 
+		bool EnsureBrightnessRange();
+
 		[[nodiscard]] double GetScreenBrightnessPercentage(long screen_brightness) const;
 
 		[[nodiscard]] long GetScreenBrightnessValueByPercentage(double percentage) const;

@@ -225,7 +225,7 @@ namespace screen_brightness
 			return;
 		}
 
-		if (!HasValidBrightnessRange())
+		if (!EnsureBrightnessRange())
 		{
 			result->Error("-1", "Unable to change system screen brightness");
 			return;
@@ -304,7 +304,7 @@ namespace screen_brightness
 			return;
 		}
 
-		if (!HasValidBrightnessRange())
+		if (!EnsureBrightnessRange())
 		{
 			result->Error("-1", "Unable to change application screen brightness");
 			return;
@@ -443,7 +443,7 @@ namespace screen_brightness
 
 	void ScreenBrightnessWindowsPlugin::HandleCanChangeSystemBrightnessMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
-		result->Success(HasValidBrightnessRange());
+		result->Success(EnsureBrightnessRange());
 	}
 
 	std::optional<LRESULT> ScreenBrightnessWindowsPlugin::HandleWindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -572,6 +572,34 @@ namespace screen_brightness
 		return minimum_screen_brightness_ >= 0 && maximum_screen_brightness_ > minimum_screen_brightness_;
 	}
 
+	bool ScreenBrightnessWindowsPlugin::EnsureBrightnessRange()
+	{
+		if (HasValidBrightnessRange())
+		{
+			return true;
+		}
+		if (window_handler_ == nullptr)
+		{
+			return false;
+		}
+
+		try
+		{
+			long current_brightness = -1;
+			GetScreenBrightness(minimum_screen_brightness_, current_brightness, maximum_screen_brightness_);
+			if (system_screen_brightness_ == -1 && current_brightness >= 0)
+			{
+				system_screen_brightness_ = current_brightness;
+			}
+		}
+		catch (const std::exception&)
+		{
+			return false;
+		}
+
+		return HasValidBrightnessRange();
+	}
+
 	double ScreenBrightnessWindowsPlugin::GetScreenBrightnessPercentage(const long screen_brightness) const
 	{
 		if (screen_brightness < 0 || !HasValidBrightnessRange())
@@ -630,7 +658,18 @@ namespace screen_brightness
 				HandleApplicationScreenBrightnessChanged(system_screen_brightness_);
 				return;
 			}
+		}
+		catch (const std::exception& exception)
+		{
+			std::cout << exception.what() << std::endl;
+			if (application_screen_brightness_ == -1)
+			{
+				return;
+			}
+		}
 
+		try
+		{
 			SetScreenBrightness(application_screen_brightness_);
 		}
 		catch (const std::exception& exception)

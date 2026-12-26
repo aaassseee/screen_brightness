@@ -242,7 +242,7 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     }
 
     private func handleCanChangeSystemBrightnessMethodCall(result: FlutterResult) {
-        result(true)
+        result((try? getScreenBrightness()) != nil)
     }
     
     @objc public func applicationWillResignActive(notification: Notification) {
@@ -322,8 +322,9 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         var foundService = false
         var service = IOIteratorNext(iterator)
         while service != 0 {
-            foundService = true
-            IODisplayGetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, &brightness)
+            if IODisplayGetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, &brightness) == kIOReturnSuccess {
+                foundService = true
+            }
             IOObjectRelease(service)
             service = IOIteratorNext(iterator)
         }
@@ -343,8 +344,9 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
         var foundService = false
         var service = IOIteratorNext(iterator)
         while service != 0 {
-            foundService = true
-            IODisplaySetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, targetBrightness)
+            if IODisplaySetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, targetBrightness) == kIOReturnSuccess {
+                foundService = true
+            }
             IOObjectRelease(service)
             service = IOIteratorNext(iterator)
         }
@@ -359,7 +361,9 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     }
 
     private func pollSystemBrightness() {
-        guard let brightness = try? getScreenBrightness(), systemScreenBrightness != brightness else {
+        guard isPaused,
+              let brightness = try? getScreenBrightness(),
+              systemScreenBrightness != brightness else {
             return
         }
 
