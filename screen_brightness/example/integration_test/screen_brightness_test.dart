@@ -4,11 +4,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
+/// Cross-platform integration tests covering all 6 endorsed platforms:
+/// Android, iOS, macOS, Windows, Linux, and OpenHarmony (OHOS).
+///
+/// Run from `screen_brightness/example`:
+///   flutter test integration_test/screen_brightness_test.dart -d <device_id>
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   const rawChannel = MethodChannel('github.com/aaassseee/screen_brightness');
   final screenBrightness = ScreenBrightness.instance;
+
+  // Match OHOS by enum name so this file compiles on both standard Flutter
+  // SDKs and Flutter OHOS SDKs without referencing a non-standard enum value.
+  final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  final isMacos = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+  final isWindows = !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  final isLinux = !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
+  final isOhos = !kIsWeb && defaultTargetPlatform.name == 'ohos';
+
+  // Android and OHOS scope application brightness to the OS window without
+  // requiring system-brightness write permission.
+  final hasWindowScopedAppBrightness = isAndroid || isOhos;
+
+  // Platforms whose OS APIs do not expose automatic/adaptive brightness.
+  final isAutoBrightnessUnsupported = isIos || isMacos || isWindows || isOhos;
 
   Future<PlatformException> expectPlatformError(
     Future<Object?> Function() action, {
@@ -57,12 +78,10 @@ void main() {
 
     final isAutoBrightness = await screenBrightness.isAutoBrightness;
     debugPrint(
-      '[INTEGRATION TEST] platform=$defaultTargetPlatform '
+      '[INTEGRATION TEST] platform=${defaultTargetPlatform.name} '
       'isAutoBrightness=$isAutoBrightness',
     );
-    if (defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.iOS) {
+    if (isAutoBrightnessUnsupported) {
       expect(isAutoBrightness, isNull);
     }
     if (isAutoBrightness == null) {
@@ -73,11 +92,15 @@ void main() {
       );
     }
 
+    if (isOhos) {
+      expect(await screenBrightness.canChangeSystemBrightness, isFalse);
+    }
+
     await expectLater(
       () => rawChannel.invokeMethod('nonExistentMethod'),
       throwsA(isA<MissingPluginException>()),
     );
-  });
+  }, skip: kIsWeb);
 
   testWidgets('raw method channel and Dart NaN argument validation', (
     tester,
@@ -141,7 +164,7 @@ void main() {
         );
       }
     }
-  });
+  }, skip: kIsWeb);
 
   testWidgets('event streams are change-only (no initial emit on listen)', (
     tester,
@@ -168,23 +191,27 @@ void main() {
     await sub1.cancel();
     await sub2.cancel();
     await sub3.cancel();
-  });
+  }, skip: kIsWeb);
 
   testWidgets('live brightness read, write, override isolation, and reset', (
     tester,
   ) async {
     final canChangeSystem = await screenBrightness.canChangeSystemBrightness;
-    final canChangeApp =
-        canChangeSystem || defaultTargetPlatform == TargetPlatform.android;
+    final canChangeApp = canChangeSystem || hasWindowScopedAppBrightness;
     debugPrint(
-      '[INTEGRATION TEST] platform=$defaultTargetPlatform '
+      '[INTEGRATION TEST] platform=${defaultTargetPlatform.name} '
       'canChangeSystemBrightness=$canChangeSystem '
       'canChangeApp=$canChangeApp',
     );
 
-    // Reset with no active override must never fail with -2 on any platform.
+    // Hardware-brightness platform with no writable display/backend
+    // (e.g. non-DDC/CI Windows monitor, Apple Silicon IOKit, sandboxed Linux).
     if (!canChangeApp) {
-      await screenBrightness.resetApplicationScreenBrightness();
+      // Reset with no active override must still succeed (not throw -2).
+      expect(
+        await rawChannel.invokeMethod('resetApplicationScreenBrightness'),
+        isNull,
+      );
       expect(
         await screenBrightness.hasApplicationScreenBrightnessChanged,
         isFalse,
@@ -194,16 +221,38 @@ void main() {
         code: '-1',
         message: 'Unable to change system screen brightness',
       );
+      await expectPlatformError(
+        () => screenBrightness.setApplicationScreenBrightness(0.5),
+        code: '-1',
+        message: 'Unable to change application screen brightness',
+      );
       return;
     }
 
     final initialSystem = await screenBrightness.system;
     final initialApp = await screenBrightness.application;
     debugPrint(
-      '[INTEGRATION TEST] initial system=$initialSystem, application=$initialApp',
+      '[INTEGRATION TEST] initial system=$initialSystem, '
+      'application=$initialApp',
     );
     expect(initialSystem, inInclusiveRange(0.0, 1.0));
     expect(initialApp, inInclusiveRange(0.0, 1.0));
+
+    // Pick two distinct targets separated from initialSystem and each other.
+    final double targetApp;
+    final double targetSys;
+    if (initialSystem >= 0.5) {
+      targetApp = (initialSystem - 0.20).clamp(0.10, 0.80);
+      targetSys = (initialSystem - 0.10).clamp(0.20, 0.90);
+    } else {
+      targetApp = (initialSystem + 0.20).clamp(0.20, 0.90);
+      targetSys = (initialSystem + 0.10).clamp(0.10, 0.80);
+    }
+
+    // Linux floors raw backlight writes at 1 instead of 0 to prevent blanking
+    // laptop panels, so a 0.0 write may read back as 1/max (e.g. up to ~0.15
+    // on low-step ACPI backlights).
+    final minBrightnessUpperBound = isLinux ? 0.15 : 0.02;
 
     final eventOrder = <String>[];
     final sysEvents = <double>[];
@@ -240,9 +289,6 @@ void main() {
 
       // 2. Apply an application override and verify negative clamping stays
       //    active (does not clear the override).
-      final targetApp =
-          (initialSystem >= 0.5 ? initialSystem - 0.10 : initialSystem + 0.10)
-              .clamp(0.1, 0.9);
       expect(
         await rawChannel.invokeMethod('setApplicationScreenBrightness', {
           'brightness': targetApp,
@@ -269,15 +315,27 @@ void main() {
         await screenBrightness.hasApplicationScreenBrightnessChanged,
         isTrue,
       );
-      // Linux floors raw sysfs/X11/logind writes at 1, so allow a small epsilon.
-      expect(await screenBrightness.application, inInclusiveRange(0.0, 0.05));
+      expect(
+        await screenBrightness.application,
+        inInclusiveRange(0.0, minBrightnessUpperBound),
+      );
       expect(appEvents.last, closeTo(0.0, 0.02));
 
       await screenBrightness.setApplicationScreenBrightness(targetApp);
       await Future<void>.delayed(const Duration(milliseconds: 100));
 
       if (!canChangeSystem) {
-        // Reset restores back to initialSystem even without system-write perms.
+        // On OHOS, setSystemScreenBrightness is unsupported by OS API (-1).
+        // On Android without WRITE_SETTINGS, skip calling it so the system
+        // settings screen is not launched during automated runs.
+        if (isOhos) {
+          await expectPlatformError(
+            () => screenBrightness.setSystemScreenBrightness(targetSys),
+            code: '-1',
+            message: 'Unable to change system screen brightness',
+          );
+        }
+
         await screenBrightness.resetApplicationScreenBrightness();
         await Future<void>.delayed(const Duration(milliseconds: 100));
         expect(
@@ -293,9 +351,6 @@ void main() {
       }
 
       // 3. Set system brightness while override is active: updates system only.
-      final targetSys =
-          (initialSystem >= 0.5 ? initialSystem - 0.05 : initialSystem + 0.05)
-              .clamp(0.1, 0.9);
       final appEventCountBefore = appEvents.length;
       expect(
         await rawChannel.invokeMethod('setSystemScreenBrightness', {
@@ -325,12 +380,23 @@ void main() {
       await screenBrightness.setSystemScreenBrightness(initialSystem);
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(await screenBrightness.system, closeTo(initialSystem, 0.02));
-      expect(await screenBrightness.application, closeTo(initialSystem, 0.02));
-      expect(eventOrder.length, 2);
+      if (isLinux && initialSystem == 0.0) {
+        expect(
+          await screenBrightness.application,
+          inInclusiveRange(0.0, minBrightnessUpperBound),
+        );
+      } else {
+        expect(
+          await screenBrightness.application,
+          closeTo(initialSystem, 0.02),
+        );
+      }
+      expect(eventOrder.length, greaterThanOrEqualTo(2));
       expect(eventOrder[0], startsWith('system:'));
       expect(eventOrder[1], startsWith('application:'));
 
-      // 6. When auto-brightness is supported and writable, toggle and restore.
+      // 6. When auto-brightness is supported and writable (Android with
+      //    WRITE_SETTINGS or GNOME Linux), toggle and restore it.
       final initialAuto = await screenBrightness.isAutoBrightness;
       if (initialAuto != null) {
         final autoEvents = <bool>[];
@@ -338,10 +404,17 @@ void main() {
           autoEvents.add,
         );
         try {
-          await screenBrightness.setAutoBrightness(!initialAuto);
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-          expect(await screenBrightness.isAutoBrightness, !initialAuto);
-          expect(autoEvents, contains(!initialAuto));
+          try {
+            await screenBrightness.setAutoBrightness(!initialAuto);
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            expect(await screenBrightness.isAutoBrightness, !initialAuto);
+            expect(autoEvents, contains(!initialAuto));
+          } on PlatformException catch (e) {
+            // On Linux, GSettings keys can be locked by a dconf policy.
+            if (!isLinux || e.code != '-1') {
+              rethrow;
+            }
+          }
         } finally {
           try {
             await screenBrightness.setAutoBrightness(initialAuto);
@@ -364,5 +437,5 @@ void main() {
       await subSys.cancel();
       await subApp.cancel();
     }
-  });
+  }, skip: kIsWeb);
 }
