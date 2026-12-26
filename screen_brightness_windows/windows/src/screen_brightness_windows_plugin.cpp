@@ -91,6 +91,7 @@ namespace screen_brightness
 
 	ScreenBrightnessWindowsPlugin::~ScreenBrightnessWindowsPlugin()
 	{
+		OnApplicationPause();
 		registrar_->UnregisterTopLevelWindowProcDelegate(window_proc_id_);
 	}
 
@@ -179,8 +180,20 @@ namespace screen_brightness
 		result->NotImplemented();
 	}
 
-	void ScreenBrightnessWindowsPlugin::HandleGetSystemScreenBrightnessMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) const
+	void ScreenBrightnessWindowsPlugin::HandleGetSystemScreenBrightnessMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
+		if (system_screen_brightness_ == -1 && application_screen_brightness_ == -1 && window_handler_ != nullptr)
+		{
+			try
+			{
+				GetScreenBrightness(minimum_screen_brightness_, system_screen_brightness_, maximum_screen_brightness_);
+			}
+			catch (const std::exception&)
+			{
+				// Keep system_screen_brightness_ as -1 and report -11 below.
+			}
+		}
+
 		if (system_screen_brightness_ == -1)
 		{
 			result->Error("-11", "Could not found system screen brightness value");

@@ -290,6 +290,42 @@ class ScreenBrightnessIosPluginTests: XCTestCase {
         waitForExpectations(timeout: 1.0)
     }
 
+    func testSetSystemScreenBrightness_BoolArgument_ReturnsError() {
+        let expectation = self.expectation(description: "result called")
+        let result: FlutterResult = { value in
+            guard let error = value as? FlutterError else {
+                XCTFail("Expected FlutterError")
+                expectation.fulfill()
+                return
+            }
+            XCTAssertEqual(error.code, "-2")
+            expectation.fulfill()
+        }
+
+        let call = FlutterMethodCall(methodName: "setSystemScreenBrightness", arguments: ["brightness": true])
+        plugin.handle(call, result: result)
+
+        waitForExpectations(timeout: 1.0)
+    }
+
+    func testSetApplicationScreenBrightness_BoolArgument_ReturnsError() {
+        let expectation = self.expectation(description: "result called")
+        let result: FlutterResult = { value in
+            guard let error = value as? FlutterError else {
+                XCTFail("Expected FlutterError")
+                expectation.fulfill()
+                return
+            }
+            XCTAssertEqual(error.code, "-2")
+            expectation.fulfill()
+        }
+
+        let call = FlutterMethodCall(methodName: "setApplicationScreenBrightness", arguments: ["brightness": false])
+        plugin.handle(call, result: result)
+
+        waitForExpectations(timeout: 1.0)
+    }
+
     func testResetApplicationScreenBrightness_WithSystemBrightnessSet_Succeeds() {
         let expectation = self.expectation(description: "result called")
         let result: FlutterResult = { value in

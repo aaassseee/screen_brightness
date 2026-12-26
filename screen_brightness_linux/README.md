@@ -14,7 +14,7 @@ Brightness is changed through the first backend that succeeds:
 
 Automatic/adaptive brightness (`isAutoBrightness`, `setAutoBrightness`, `onAutoBrightnessChanged`) is only supported where the desktop exposes a toggle. Currently this is GNOME's `org.gnome.settings-daemon.plugins.power ambient-enabled` setting. On other desktops `isAutoBrightness` returns `null` and `setAutoBrightness` throws, so the stream never emits.
 
-While the system or application brightness stream is listened to, the plugin polls the hardware and emits on `onSystemScreenBrightnessChanged` / `onApplicationScreenBrightnessChanged` when the brightness is changed outside the app (brightness keys, desktop settings, other applications). The device discovery is cached and only the attributes that change are re-read on each poll.
+While the system or application brightness stream is listened to, the plugin polls the hardware (whenever no application override is active on screen, including while paused) and emits on `onSystemScreenBrightnessChanged` (and `onApplicationScreenBrightnessChanged` when no override is active) when brightness changes outside the app (brightness keys, desktop settings, other applications). The device discovery is cached and only the attributes that change are re-read on each poll.
 
 ## Behaviour notes
 

@@ -119,6 +119,11 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     }
     
     private func handleGetSystemScreenBrightnessMethodCall(result: FlutterResult) {
+        if systemScreenBrightness == nil, applicationScreenBrightness == nil,
+           let current = try? getScreenBrightness() {
+            systemScreenBrightness = current
+        }
+
         guard let systemScreenBrightness = systemScreenBrightness else {
             result(FlutterError.init(code: "-11", message: "Could not found system screen brightness value", details: nil))
             return
@@ -130,6 +135,7 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     private func handleSetSystemScreenBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
         guard let parameters = call.arguments as? Dictionary<String, Any>,
               let brightness = parameters["brightness"] as? NSNumber,
+              CFGetTypeID(brightness) != CFBooleanGetTypeID(),
               !brightness.doubleValue.isNaN else {
             result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
             return
@@ -168,6 +174,7 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     private func handleSetApplicationScreenBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
         guard let parameters = call.arguments as? Dictionary<String, Any>,
               let brightness = parameters["brightness"] as? NSNumber,
+              CFGetTypeID(brightness) != CFBooleanGetTypeID(),
               !brightness.doubleValue.isNaN else {
             result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
             return
@@ -317,6 +324,7 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     }
     
     deinit {
+        onApplicationPause()
         NotificationCenter.default.removeObserver(self)
         brightnessPollingTimer?.invalidate()
         brightnessPollingTimer = nil

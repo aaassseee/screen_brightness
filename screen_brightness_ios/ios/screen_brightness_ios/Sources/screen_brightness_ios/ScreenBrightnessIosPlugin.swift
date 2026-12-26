@@ -124,6 +124,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     private func handleSetSystemScreenBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
         guard let parameters = call.arguments as? Dictionary<String, Any>,
               let brightness = parameters["brightness"] as? NSNumber,
+              CFGetTypeID(brightness) != CFBooleanGetTypeID(),
               !brightness.doubleValue.isNaN else {
             result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
             return
@@ -152,6 +153,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     private func handleSetApplicationScreenBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
         guard let parameters = call.arguments as? Dictionary<String, Any>,
               let brightness = parameters["brightness"] as? NSNumber,
+              CFGetTypeID(brightness) != CFBooleanGetTypeID(),
               !brightness.doubleValue.isNaN else {
             result(FlutterError.init(code: "-2", message: "Unexpected error on null brightness", details: nil))
             return
@@ -385,10 +387,11 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
             return
         }
         
-        systemScreenBrightness = brightness
-        handleSystemScreenBrightnessChanged(brightness)
+        let clampedBrightness = clampBrightness(brightness)
+        systemScreenBrightness = clampedBrightness
+        handleSystemScreenBrightnessChanged(clampedBrightness)
         if (applicationScreenBrightness == nil) {
-            handleApplicationScreenBrightnessChanged(brightness)
+            handleApplicationScreenBrightnessChanged(clampedBrightness)
         }
     }
     

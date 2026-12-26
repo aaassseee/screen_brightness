@@ -239,9 +239,10 @@ screen_brightness_linux_plugin_handle_application_screen_brightness_changed(Scre
 static gboolean screen_brightness_linux_plugin_poll_brightness(gpointer user_data) {
     ScreenBrightnessLinuxPlugin *self = SCREEN_BRIGHTNESS_LINUX_PLUGIN(user_data);
 
-    // While an application override is active the plugin owns the hardware, so
-    // external changes are ignored to keep the system restore value intact.
-    if (self->application_brightness_ != -1) {
+    // While focused with an active application override the plugin owns the
+    // hardware, so external changes are ignored to keep the system restore
+    // value intact. Once paused, hardware holds system brightness again.
+    if (!self->is_paused && self->application_brightness_ != -1) {
         return G_SOURCE_CONTINUE;
     }
 
@@ -255,13 +256,16 @@ static gboolean screen_brightness_linux_plugin_poll_brightness(gpointer user_dat
 
     const double brightness = screen_brightness_linux_plugin_brightness_percentage(
             minimum_brightness, maximum_brightness, current_brightness);
-    if (std::fabs(brightness - self->system_brightness_) < 0.001) {
+    if (self->system_brightness_ != -1 &&
+        std::fabs(brightness - self->system_brightness_) < 0.001) {
         return G_SOURCE_CONTINUE;
     }
 
     self->system_brightness_ = brightness;
     screen_brightness_linux_plugin_handle_system_screen_brightness_changed(self, brightness);
-    screen_brightness_linux_plugin_handle_application_screen_brightness_changed(self, brightness);
+    if (self->application_brightness_ == -1) {
+        screen_brightness_linux_plugin_handle_application_screen_brightness_changed(self, brightness);
+    }
     return G_SOURCE_CONTINUE;
 }
 
@@ -328,6 +332,17 @@ static void screen_brightness_linux_plugin_on_application_resume(ScreenBrightnes
 static void
 screen_brightness_linux_plugin_handle_get_system_screen_brightness_method_call(ScreenBrightnessLinuxPlugin *self,
                                                                                 FlMethodCall *method_call) {
+    if (self->system_brightness_ == -1 && self->application_brightness_ == -1) {
+        double minimum_brightness = -1;
+        double maximum_brightness = -1;
+        double current_brightness = -1;
+        if (screen_brightness_linux_plugin_get_brightness(
+                minimum_brightness, maximum_brightness, current_brightness)) {
+            self->system_brightness_ = screen_brightness_linux_plugin_brightness_percentage(
+                    minimum_brightness, maximum_brightness, current_brightness);
+        }
+    }
+
     if (self->system_brightness_ == -1) {
         fl_method_call_respond_error(method_call, "-11",
                                      "Could not found system screen brightness value", nullptr,
