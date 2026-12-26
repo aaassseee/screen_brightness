@@ -121,6 +121,13 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
   onAttachedToAbility(binding: AbilityPluginBinding): void {
     this.abilityPluginBinding = binding;
     this.getWindow();
+    if (this.mainWindow && this.applicationScreenBrightness != undefined) {
+      try {
+        this.mainWindow.setWindowBrightness(this.applicationScreenBrightness);
+      } catch (e) {
+        Log.e(TAG, e);
+      }
+    }
   }
 
   onDetachedFromAbility(): void {
@@ -165,7 +172,10 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
       '100',
     );
     const parsed = parseFloat(value) / 255;
-    return isNaN(parsed) ? 0 : Math.min(Math.max(parsed, 0), 1);
+    if (isNaN(parsed)) {
+      throw new Error(`Invalid system brightness value: ${value}`);
+    }
+    return Math.min(Math.max(parsed, 0), 1);
   }
 
   private handleGetSystemScreenBrightnessMethodCall(result: MethodResult): void {
@@ -195,14 +205,18 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
       result.error("-10", "Unexpected error on ability binding", null);
       return;
     }
-    let brightness = this.mainWindow.getWindowProperties().brightness;
-    if (brightness != undefined && !isNaN(brightness) && brightness >= 0) {
-      result.success(Math.min(Math.max(brightness, 0), 1));
-      return;
+    try {
+      const windowBrightness = this.mainWindow.getWindowProperties().brightness;
+      if (windowBrightness != undefined && !isNaN(windowBrightness) && windowBrightness >= 0) {
+        result.success(Math.min(Math.max(windowBrightness, 0), 1));
+        return;
+      }
+    } catch (e) {
+      Log.e(TAG, e);
     }
 
     try {
-      brightness = this.getSystemScreenBrightness();
+      const brightness = this.getSystemScreenBrightness();
       this.systemScreenBrightness = brightness;
       result.success(brightness);
     } catch (e) {

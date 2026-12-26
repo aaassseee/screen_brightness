@@ -293,10 +293,6 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
     }
     
     @objc public func applicationDidBecomeActive(notification: Notification) {
-        guard isAutoReset else {
-            return
-        }
-        
         guard isPaused else {
             updateBrightnessPollingTimer()
             return

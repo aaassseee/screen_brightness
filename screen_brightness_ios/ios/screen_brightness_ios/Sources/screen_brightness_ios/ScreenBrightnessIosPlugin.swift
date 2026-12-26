@@ -54,7 +54,6 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         instance.autoBrightnessChangedEventChannel = FlutterEventChannel(name: "github.com/aaassseee/screen_brightness/auto_brightness_changed", binaryMessenger: registrar.messenger())
         instance.autoBrightnessChangedEventChannel!.setStreamHandler(instance.autoBrightnessChangedStreamHandler)
         
-        registrar.addApplicationDelegate(instance)
         registrar.addSceneDelegate(instance)
     }
 
@@ -267,10 +266,6 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     }
     
     public func sceneDidBecomeActive(_ scene: UIScene) {
-        guard isAutoReset else {
-            return
-        }
-        
         NotificationCenter.default.removeObserver(self, name: UIScreen.brightnessDidChangeNotification, object: nil)
         guard isScenePaused else {
             return
@@ -383,7 +378,10 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     }
     
     @objc private func onSystemScreenBrightnessChanged(notification: Notification) {
-        guard let screenObject = notification.object, let brightness = (screenObject as AnyObject).brightness else {
+        // Ignore notifications triggered by our own active restore animation.
+        guard brightnessDisplayLink == nil,
+              let screenObject = notification.object,
+              let brightness = (screenObject as AnyObject).brightness else {
             return
         }
         

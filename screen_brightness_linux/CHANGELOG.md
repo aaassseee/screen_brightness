@@ -10,11 +10,12 @@
 ### Fix
 
 * apply default `isAutoReset`, `isAnimate`, and `-1` brightness sentinels in `screen_brightness_linux_plugin_init()`
-* guard lifecycle pause/resume transitions with `is_paused` so duplicate resume events do not overwrite `system_brightness_`
+* guard lifecycle pause/resume transitions with `is_paused`, capture the system baseline before the first override, and restore active overrides on window destroy/plugin dispose
+* break the GObject channel reference cycle using weak event-channel pointers so `dispose` runs cleanly on teardown
 * validate method arguments and reject missing/invalid/NaN values with `-2`, and return `-1` when no backend can apply a write
 * clamp brightness percentages into `0.0` - `1.0` and floor raw writes at `1` so panels are not turned off
 * capture X11 errors via a scoped handler instead of aborting, validate ranged 32-bit XRandR properties, and declare X11/XRandR/GIO in `CMakeLists.txt`
-* cache discovered sysfs devices, manage `FlValue` and `FlMethodResponse` ownership with `g_autoptr`, and disconnect toplevel window signals safely
+* cache discovered sysfs devices, cache negative `CanChangeBrightness` write outcomes for the TTL, manage `FlValue` and `FlMethodResponse` ownership with `g_autoptr`, and disconnect toplevel window signals safely
 
 ### Tests
 

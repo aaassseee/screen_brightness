@@ -449,22 +449,10 @@ constexpr gint64 kCanChangeBrightnessCacheLifetime = 2 * G_USEC_PER_SEC;
 bool g_can_change_brightness = false;
 gint64 g_can_change_brightness_expires_at = 0;
 
-void InvalidateCanChangeBrightnessCache() {
-  g_can_change_brightness = false;
-  g_can_change_brightness_expires_at = 0;
-}
-
 void RecordCanChangeBrightnessOutcome(bool applied) {
-  if (applied) {
-    g_can_change_brightness = true;
-    g_can_change_brightness_expires_at =
-        g_get_monotonic_time() + kCanChangeBrightnessCacheLifetime;
-    return;
-  }
-
-  if (g_can_change_brightness) {
-    InvalidateCanChangeBrightnessCache();
-  }
+  g_can_change_brightness = applied;
+  g_can_change_brightness_expires_at =
+      g_get_monotonic_time() + kCanChangeBrightnessCacheLifetime;
 }
 
 bool ProbeCanChangeBrightness() {

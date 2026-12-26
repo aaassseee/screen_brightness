@@ -83,6 +83,10 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             super.onChange(selfChange)
             val ctx = context ?: return
             val isAutoBrightness = getAutoBrightness(ctx) ?: return
+            if (lastAutoBrightness == isAutoBrightness) {
+                return
+            }
+            lastAutoBrightness = isAutoBrightness
             autoBrightnessChangedStreamHandler?.addAutoBrightnessToEventSink(isAutoBrightness)
         }
     }
@@ -116,6 +120,8 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
 
     private var isAnimate: Boolean = true
 
+    private var lastAutoBrightness: Boolean? = null
+
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         methodChannel = MethodChannel(
             flutterPluginBinding.binaryMessenger, "github.com/aaassseee/screen_brightness"
@@ -145,6 +151,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
         }
 
         context = flutterPluginBinding.applicationContext
+        lastAutoBrightness = getAutoBrightness(flutterPluginBinding.applicationContext)
         flutterPluginBinding.applicationContext.contentResolver.registerContentObserver(
             Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
             false,
@@ -169,6 +176,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activity = binding.activity
+        applicationScreenBrightness?.let { setWindowsAttributesBrightness(it) }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -380,19 +388,16 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
         }
 
         if (!canWriteSystemSetting(ctx)) {
-            // Request permission via system settings
-            // Caller should retry after user grants permission
-            Intent(
-                Settings.ACTION_MANAGE_WRITE_SETTINGS, "package:${ctx.packageName}".toUri()
-            ).let {
-                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ctx.startActivity(it)
-            }
+            requestWriteSettingsPermission(ctx)
             result.error("-1", "Unable to change auto brightness mode", null)
             return
         }
         val mode = if (isAuto) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-        val isSet = Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
+        val isSet = try {
+            Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
+        } catch (_: SecurityException) {
+            false
+        }
         if (!isSet) {
             result.error("-1", "Unable to change auto brightness mode", null)
             return
@@ -431,6 +436,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
         activity = binding.activity
+        applicationScreenBrightness?.let { setWindowsAttributesBrightness(it) }
     }
 
     override fun onDetachedFromActivity() {
@@ -459,23 +465,32 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     }
 
     private fun setSystemScreenBrightness(context: Context, brightnessValue: Int): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (!canWriteSystemSetting(context)) {
-                // Request permission via system settings
-                // Caller should retry after user grants permission
-                Intent(
-                    Settings.ACTION_MANAGE_WRITE_SETTINGS, "package:${context.packageName}".toUri()
-                ).let {
-                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(it)
-                }
-                return false
-            }
+        if (!canWriteSystemSetting(context)) {
+            requestWriteSettingsPermission(context)
+            return false
         }
 
-        return Settings.System.putInt(
-            context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, brightnessValue
-        )
+        return try {
+            Settings.System.putInt(
+                context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, brightnessValue
+            )
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    private fun requestWriteSettingsPermission(context: Context) {
+        try {
+            Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS, "package:${context.packageName}".toUri()
+            ).let {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(it)
+            }
+        } catch (_: Exception) {
+            // Some Android form factors (TV, Wear, Automotive, ChromeOS) have no
+            // handler activity for ACTION_MANAGE_WRITE_SETTINGS.
+        }
     }
 
     private fun getScreenMaximumBrightness(context: Context): Float {

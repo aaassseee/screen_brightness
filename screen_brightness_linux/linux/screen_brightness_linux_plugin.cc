@@ -18,8 +18,8 @@
 struct _ScreenBrightnessLinuxPlugin {
     GObject parent_instance;
 
-    FlMethodChannel *method_channel;
-
+    // Weak pointers to the event channels owned by FlBinaryMessenger so the
+    // channel -> plugin user_data reference does not form a retain cycle.
     FlEventChannel *system_screen_brightness_changed_event_channel;
 
     FlEventChannel *application_screen_brightness_changed_event_channel;
@@ -651,15 +651,14 @@ static void screen_brightness_linux_plugin_handle_set_auto_brightness_method_cal
 // brightness until the window is focused again.
 static void on_toplevel_notify_is_active(GObject *object, GParamSpec *pspec, gpointer user_data) {
     ScreenBrightnessLinuxPlugin *self = SCREEN_BRIGHTNESS_LINUX_PLUGIN(user_data);
-    if (!self->is_auto_reset_) {
-        return;
-    }
 
     gboolean is_active;
     g_object_get(object, "is-active", &is_active, NULL);
     if (is_active) {
+        // Always pair any prior pause with a resume, even if is_auto_reset_
+        // was disabled while inactive.
         screen_brightness_linux_plugin_on_application_resume(self);
-    } else {
+    } else if (self->is_auto_reset_) {
         screen_brightness_linux_plugin_on_application_pause(self);
     }
 }
@@ -667,13 +666,12 @@ static void on_toplevel_notify_is_active(GObject *object, GParamSpec *pspec, gpo
 static gboolean on_toplevel_window_state_event(GtkWidget *widget, GdkEventWindowState *event,
                                                gpointer user_data) {
     ScreenBrightnessLinuxPlugin *self = SCREEN_BRIGHTNESS_LINUX_PLUGIN(user_data);
-    if (!self->is_auto_reset_) {
-        return FALSE;
-    }
 
     if (event->changed_mask & GDK_WINDOW_STATE_ICONIFIED) {
         if (event->new_window_state & GDK_WINDOW_STATE_ICONIFIED) {
-            screen_brightness_linux_plugin_on_application_pause(self);
+            if (self->is_auto_reset_) {
+                screen_brightness_linux_plugin_on_application_pause(self);
+            }
         } else {
             screen_brightness_linux_plugin_on_application_resume(self);
         }
@@ -720,10 +718,24 @@ static void screen_brightness_linux_plugin_dispose(GObject *object) {
         self->toplevel_window = nullptr;
     }
 
-    g_clear_object(&self->method_channel);
-    g_clear_object(&self->system_screen_brightness_changed_event_channel);
-    g_clear_object(&self->application_screen_brightness_changed_event_channel);
-    g_clear_object(&self->auto_brightness_changed_event_channel);
+    if (self->system_screen_brightness_changed_event_channel != nullptr) {
+        g_object_remove_weak_pointer(
+                G_OBJECT(self->system_screen_brightness_changed_event_channel),
+                reinterpret_cast<gpointer *>(&self->system_screen_brightness_changed_event_channel));
+        self->system_screen_brightness_changed_event_channel = nullptr;
+    }
+    if (self->application_screen_brightness_changed_event_channel != nullptr) {
+        g_object_remove_weak_pointer(
+                G_OBJECT(self->application_screen_brightness_changed_event_channel),
+                reinterpret_cast<gpointer *>(&self->application_screen_brightness_changed_event_channel));
+        self->application_screen_brightness_changed_event_channel = nullptr;
+    }
+    if (self->auto_brightness_changed_event_channel != nullptr) {
+        g_object_remove_weak_pointer(
+                G_OBJECT(self->auto_brightness_changed_event_channel),
+                reinterpret_cast<gpointer *>(&self->auto_brightness_changed_event_channel));
+        self->auto_brightness_changed_event_channel = nullptr;
+    }
 
     delete self->auto_brightness;
     self->auto_brightness = nullptr;
@@ -769,20 +781,24 @@ void screen_brightness_linux_plugin_register_with_registrar(FlPluginRegistrar *r
 
     g_autoptr(FlStandardMethodCodec)
     codec = fl_standard_method_codec_new();
-    self->method_channel =
+    g_autoptr(FlMethodChannel) method_channel =
             fl_method_channel_new(fl_plugin_registrar_get_messenger(registrar),
                                   "github.com/aaassseee/screen_brightness",
                                   FL_METHOD_CODEC(codec));
-    fl_method_channel_set_method_call_handler(self->method_channel, method_call_cb,
+    fl_method_channel_set_method_call_handler(method_channel, method_call_cb,
                                               g_object_ref(self),
                                               g_object_unref);
 
-    self->system_screen_brightness_changed_event_channel = fl_event_channel_new(
+    g_autoptr(FlEventChannel) system_event_channel = fl_event_channel_new(
             fl_plugin_registrar_get_messenger(registrar),
             "github.com/aaassseee/screen_brightness/system_brightness_changed",
             FL_METHOD_CODEC(codec));
+    self->system_screen_brightness_changed_event_channel = system_event_channel;
+    g_object_add_weak_pointer(
+            G_OBJECT(system_event_channel),
+            reinterpret_cast<gpointer *>(&self->system_screen_brightness_changed_event_channel));
     fl_event_channel_set_stream_handlers(
-            self->system_screen_brightness_changed_event_channel,
+            system_event_channel,
             [](FlEventChannel *, FlValue *, gpointer user_data) -> FlMethodErrorResponse * {
                 ScreenBrightnessLinuxPlugin *plugin = SCREEN_BRIGHTNESS_LINUX_PLUGIN(user_data);
                 plugin->system_brightness_stream_listening = TRUE;
@@ -797,12 +813,16 @@ void screen_brightness_linux_plugin_register_with_registrar(FlPluginRegistrar *r
             },
             g_object_ref(self), g_object_unref);
 
-    self->application_screen_brightness_changed_event_channel = fl_event_channel_new(
+    g_autoptr(FlEventChannel) application_event_channel = fl_event_channel_new(
             fl_plugin_registrar_get_messenger(registrar),
             "github.com/aaassseee/screen_brightness/application_brightness_changed",
             FL_METHOD_CODEC(codec));
+    self->application_screen_brightness_changed_event_channel = application_event_channel;
+    g_object_add_weak_pointer(
+            G_OBJECT(application_event_channel),
+            reinterpret_cast<gpointer *>(&self->application_screen_brightness_changed_event_channel));
     fl_event_channel_set_stream_handlers(
-            self->application_screen_brightness_changed_event_channel,
+            application_event_channel,
             [](FlEventChannel *, FlValue *, gpointer user_data) -> FlMethodErrorResponse * {
                 ScreenBrightnessLinuxPlugin *plugin = SCREEN_BRIGHTNESS_LINUX_PLUGIN(user_data);
                 plugin->application_brightness_stream_listening = TRUE;
@@ -817,12 +837,16 @@ void screen_brightness_linux_plugin_register_with_registrar(FlPluginRegistrar *r
             },
             g_object_ref(self), g_object_unref);
 
-    self->auto_brightness_changed_event_channel = fl_event_channel_new(
+    g_autoptr(FlEventChannel) auto_event_channel = fl_event_channel_new(
             fl_plugin_registrar_get_messenger(registrar),
             "github.com/aaassseee/screen_brightness/auto_brightness_changed",
             FL_METHOD_CODEC(codec));
+    self->auto_brightness_changed_event_channel = auto_event_channel;
+    g_object_add_weak_pointer(
+            G_OBJECT(auto_event_channel),
+            reinterpret_cast<gpointer *>(&self->auto_brightness_changed_event_channel));
     fl_event_channel_set_stream_handlers(
-            self->auto_brightness_changed_event_channel,
+            auto_event_channel,
             [](FlEventChannel *, FlValue *, gpointer user_data) -> FlMethodErrorResponse * {
                 ScreenBrightnessLinuxPlugin *plugin = SCREEN_BRIGHTNESS_LINUX_PLUGIN(user_data);
                 plugin->auto_brightness_stream_listening = TRUE;

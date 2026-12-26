@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #pragma comment(lib, "Dxva2.lib")
@@ -72,14 +73,18 @@ namespace screen_brightness
 	ScreenBrightnessWindowsPlugin::ScreenBrightnessWindowsPlugin(
 		flutter::PluginRegistrarWindows* registrar) : registrar_(registrar)
 	{
-		window_handler_ = registrar->GetView()->GetNativeWindow();
-		try
+		auto* view = registrar->GetView();
+		window_handler_ = view != nullptr ? view->GetNativeWindow() : nullptr;
+		if (window_handler_ != nullptr)
 		{
-			GetScreenBrightness(minimum_screen_brightness_, system_screen_brightness_, maximum_screen_brightness_);
-		}
-		catch (const std::exception& exception)
-		{
-			std::cout << exception.what() << std::endl;
+			try
+			{
+				GetScreenBrightness(minimum_screen_brightness_, system_screen_brightness_, maximum_screen_brightness_);
+			}
+			catch (const std::exception& exception)
+			{
+				std::cout << exception.what() << std::endl;
+			}
 		}
 
 		window_proc_id_ = registrar->RegisterTopLevelWindowProcDelegate
@@ -236,6 +241,18 @@ namespace screen_brightness
 		{
 			result->Error("-2", "Unexpected error on null brightness");
 			return;
+		}
+
+		// Refresh the active monitor's brightness range in case the window moved
+		// to another display.
+		try
+		{
+			long current_brightness = -1;
+			GetScreenBrightness(minimum_screen_brightness_, current_brightness, maximum_screen_brightness_);
+		}
+		catch (const std::exception&)
+		{
+			// Fall through to EnsureBrightnessRange() below.
 		}
 
 		if (!EnsureBrightnessRange())
@@ -512,11 +529,6 @@ namespace screen_brightness
 
 			case SIZE_MAXIMIZED:
 			case SIZE_RESTORED:
-				if (!is_auto_reset_)
-				{
-					return std::nullopt;
-				}
-
 				OnApplicationResume();
 				break;
 			}
@@ -528,18 +540,13 @@ namespace screen_brightness
 			break;
 
 		case WM_ACTIVATEAPP:
-			if (!is_auto_reset_)
-			{
-				return std::nullopt;
-			}
-
 			bool is_activate = bool(wParam);
 			if (is_activate)
 			{
 				OnApplicationResume();
 				break;
 			}
-			else
+			if (is_auto_reset_)
 			{
 				OnApplicationPause();
 			}
@@ -559,14 +566,14 @@ namespace screen_brightness
 		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor_handler, &physical_monitor_array_size) ||
 			physical_monitor_array_size == 0)
 		{
-			throw std::exception("Problem getting numbers of monitor");
+			throw std::runtime_error("Problem getting numbers of monitor");
 		}
 
 		std::vector<PHYSICAL_MONITOR> physical_monitors(physical_monitor_array_size);
 
 		if (!GetPhysicalMonitorsFromHMONITOR(monitor_handler, physical_monitor_array_size, physical_monitors.data()))
 		{
-			throw std::exception("Problem getting physical monitors");
+			throw std::runtime_error("Problem getting physical monitors");
 		}
 
 		const BOOL success = GetMonitorBrightness(
@@ -575,7 +582,7 @@ namespace screen_brightness
 
 		if (!success)
 		{
-			throw std::exception("Problem getting monitor brightness");
+			throw std::runtime_error("Problem getting monitor brightness");
 		}
 
 		minimum_screen_brightness = minimum_brightness_;
@@ -587,7 +594,7 @@ namespace screen_brightness
 	{
 		if (screen_brightness < 0)
 		{
-			throw std::exception("Invalid screen brightness");
+			throw std::runtime_error("Invalid screen brightness");
 		}
 
 		DWORD physical_monitor_array_size = 0;
@@ -596,14 +603,14 @@ namespace screen_brightness
 		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor_handler, &physical_monitor_array_size) ||
 			physical_monitor_array_size == 0)
 		{
-			throw std::exception("Problem getting numbers of monitor");
+			throw std::runtime_error("Problem getting numbers of monitor");
 		}
 
 		std::vector<PHYSICAL_MONITOR> physical_monitors(physical_monitor_array_size);
 
 		if (!GetPhysicalMonitorsFromHMONITOR(monitor_handler, physical_monitor_array_size, physical_monitors.data()))
 		{
-			throw std::exception("Problem getting physical monitors");
+			throw std::runtime_error("Problem getting physical monitors");
 		}
 
 		const BOOL success = SetMonitorBrightness(physical_monitors[0].hPhysicalMonitor, screen_brightness);
@@ -611,7 +618,7 @@ namespace screen_brightness
 
 		if (!success)
 		{
-			throw std::exception("Problem setting monitor brightness");
+			throw std::runtime_error("Problem setting monitor brightness");
 		}
 	}
 

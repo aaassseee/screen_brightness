@@ -62,7 +62,7 @@ jobs:
           done
 
       - name: Upload lcovs to Codecov
-        uses: codecov/codecov-action@v2
+        uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./screen_brightness/coverage/lcov.info,./screen_brightness_platform_interface/coverage/lcov.info
@@ -123,10 +123,9 @@ jobs:
           cmake --build build/linux/x64/debug --target screen_brightness_linux_test
           (cd build/linux/x64/debug/plugins/screen_brightness_linux && ctest --output-on-failure)
 
-      # Release builds add -O3 -DNDEBUG, which enables a different warning set. It
-      # only runs on pushes to keep the pull request feedback loop short.
+      # Release builds add -O3 -DNDEBUG, which enables a different warning set
+      # under -Werror, so run it on both PRs and pushes.
       - name: Build screen_brightness example for Linux (release)
-        if: github.event_name == 'push'
         working-directory: ./screen_brightness/example
         run: flutter build linux --release
 
