@@ -75,7 +75,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Auto Brightness'), findsOneWidget);
-      expect(find.text('Not supported on this platform'), findsOneWidget);
+      expect(find.text('Unknown'), findsOneWidget);
       expect(find.text('Can change system brightness'), findsOneWidget);
     },
   );

@@ -239,10 +239,13 @@ namespace screen_brightness
 			if (application_screen_brightness_ == -1)
 			{
 				SetScreenBrightness(brightness_value);
-				HandleApplicationScreenBrightnessChanged(brightness_value);
 			}
 			system_screen_brightness_ = brightness_value;
 			HandleSystemScreenBrightnessChanged(brightness_value);
+			if (application_screen_brightness_ == -1)
+			{
+				HandleApplicationScreenBrightnessChanged(brightness_value);
+			}
 			result->Success(nullptr);
 		}
 		catch (const std::exception& exception)
@@ -304,6 +307,25 @@ namespace screen_brightness
 			return;
 		}
 
+		// Capture the current hardware brightness before applying the first
+		// override so external changes made while focused are not lost on reset.
+		if (application_screen_brightness_ == -1)
+		{
+			try
+			{
+				long current_brightness = -1;
+				GetScreenBrightness(minimum_screen_brightness_, current_brightness, maximum_screen_brightness_);
+				if (current_brightness >= 0)
+				{
+					system_screen_brightness_ = current_brightness;
+				}
+			}
+			catch (const std::exception&)
+			{
+				// Fall through to EnsureBrightnessRange() below.
+			}
+		}
+
 		if (!EnsureBrightnessRange())
 		{
 			result->Error("-1", "Unable to change application screen brightness");
@@ -335,15 +357,28 @@ namespace screen_brightness
 			return;
 		}
 
-		if (system_screen_brightness_ == -1)
+		if (application_screen_brightness_ == -1)
 		{
-			result->Error("-2", "Unexpected error on null brightness");
+			long current_brightness = system_screen_brightness_;
+			try
+			{
+				GetScreenBrightness(minimum_screen_brightness_, current_brightness, maximum_screen_brightness_);
+			}
+			catch (const std::exception&)
+			{
+				// Fall back to the cached system brightness if available.
+			}
+			if (current_brightness != -1 && HasValidBrightnessRange())
+			{
+				HandleApplicationScreenBrightnessChanged(current_brightness);
+			}
+			result->Success(nullptr);
 			return;
 		}
 
-		if (application_screen_brightness_ == -1)
+		if (system_screen_brightness_ == -1)
 		{
-			result->Success(nullptr);
+			result->Error("-2", "Unexpected error on null brightness");
 			return;
 		}
 
@@ -357,7 +392,7 @@ namespace screen_brightness
 		}
 		catch (const std::exception& exception)
 		{
-			result->Error("-1", "Unable reset screen brightness", exception.what());
+			result->Error("-1", "Unable to reset application screen brightness", exception.what());
 		}
 	}
 

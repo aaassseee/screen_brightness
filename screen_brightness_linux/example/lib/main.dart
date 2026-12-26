@@ -407,15 +407,6 @@ class _SettingPageState extends State<SettingPage> {
     });
   }
 
-  Future<void> setAutoBrightness(bool value) async {
-    try {
-      await ScreenBrightnessPlatform.instance.setAutoBrightness(value);
-    } on PlatformException catch (e) {
-      debugPrint(e.toString());
-    }
-    await getIsAutoBrightnessSetting();
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -444,14 +435,20 @@ class _SettingPageState extends State<SettingPage> {
           ),
           ListTile(
             title: const Text('Auto Brightness'),
-            subtitle: isAutoBrightness == null
-                ? const Text('Not supported on this platform')
-                : null,
             trailing: isAutoBrightness == null
-                ? null
+                ? const Text('Unknown')
                 : Switch(
                     value: isAutoBrightness!,
-                    onChanged: (value) => setAutoBrightness(value),
+                    onChanged: (value) async {
+                      try {
+                        await ScreenBrightnessPlatform.instance
+                            .setAutoBrightness(value);
+                      } on PlatformException {
+                        // On Android the WRITE_SETTINGS page was opened, retry
+                        // after the user grants the permission.
+                      }
+                      await getIsAutoBrightnessSetting();
+                    },
                   ),
           ),
           ListTile(

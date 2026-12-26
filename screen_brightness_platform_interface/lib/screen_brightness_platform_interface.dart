@@ -52,11 +52,10 @@ abstract class ScreenBrightnessPlatform extends PlatformInterface {
   }
 
   /// Returns stream with system screen brightness changes including
-  /// [ScreenBrightness.setSystemScreenBrightness], system control center or
-  /// system setting.
+  /// [setSystemScreenBrightness], system control center or system setting.
   ///
-  /// This stream is useful for user to listen to system screen brightness
-  /// changes.
+  /// Emits only when brightness changes (does not emit an initial value on
+  /// listen).
   Stream<double> get onSystemScreenBrightnessChanged {
     throw UnimplementedError(
         'onSystemScreenBrightnessChanged has not been implemented.');
@@ -85,22 +84,22 @@ abstract class ScreenBrightnessPlatform extends PlatformInterface {
         'setApplicationScreenBrightness(brightness) has not been implemented.');
   }
 
-  /// Reset application screen brightness with (Android) -1 or (iOS)system
-  /// brightness value.
+  /// Reset application screen brightness to the system brightness.
   ///
-  /// This method is useful for user to reset application screen brightness
-  /// when user leave the page which has change the brightness value.
+  /// If no application override is active, implementations should skip
+  /// hardware/window writes and still emit the current brightness on
+  /// [onApplicationScreenBrightnessChanged] when available.
   Future<void> resetApplicationScreenBrightness() async {
     throw UnimplementedError(
         'resetApplicationScreenBrightness() has not been implemented.');
   }
 
   /// Returns stream with application screen brightness changes including
-  /// [ScreenBrightness.setApplicationScreenBrightness],
-  /// [ScreenBrightness.resetApplicationScreenBrightness], system control center or system
-  /// setting.
+  /// [setApplicationScreenBrightness], [resetApplicationScreenBrightness],
+  /// system control center or system setting.
   ///
-  /// This stream is useful for user to listen to brightness changes.
+  /// Emits only when brightness changes (does not emit an initial value on
+  /// listen).
   Stream<double> get onApplicationScreenBrightnessChanged {
     throw UnimplementedError(
         'onApplicationScreenBrightnessChanged has not been implemented.');
@@ -136,14 +135,16 @@ abstract class ScreenBrightnessPlatform extends PlatformInterface {
   /// Returns boolean (nullable) to identify whether system automatic/adaptive
   /// brightness is enabled.
   ///
-  /// On platforms that don't support querying this setting this returns null.
+  /// Supported on Android and Linux (GNOME). Returns `null` on platforms or
+  /// desktop environments that do not expose this setting.
   Future<bool?> get isAutoBrightness async {
     throw UnimplementedError('isAutoBrightness has not been implemented.');
   }
 
   /// Set system automatic/adaptive brightness on or off.
   ///
-  /// On Android this toggles Settings.System.SCREEN_BRIGHTNESS_MODE.
+  /// Supported on Android (`Settings.System.SCREEN_BRIGHTNESS_MODE`) and Linux
+  /// (GNOME `ambient-enabled`).
   ///
   /// Implementations must report a platform error when the setting cannot be
   /// changed instead of silently ignoring the request.
@@ -154,7 +155,8 @@ abstract class ScreenBrightnessPlatform extends PlatformInterface {
   /// Returns stream with system automatic/adaptive brightness changes
   /// including [setAutoBrightness] and the system settings.
   ///
-  /// The stream emits on platforms that support the setting and never emits on
+  /// Emits only when the setting changes (does not emit an initial value on
+  /// listen). Emits on platforms that support the setting and never emits on
   /// the platforms that don't.
   Stream<bool> get onAutoBrightnessChanged {
     throw UnimplementedError(

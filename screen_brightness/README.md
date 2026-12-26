@@ -1,8 +1,28 @@
 # screen_brightness
 
-A Plugin for controlling screen brightness with application life cycle reset implemented.
+A Flutter plugin for controlling application and system screen brightness with lifecycle auto-reset support.
 
-This plugin only changes application brightness not system brightness. So no permission is needed for this plugin.
+Changing application brightness requires no extra permissions. Changing system brightness or automatic brightness on Android requires `WRITE_SETTINGS` (and on Linux requires a writable backlight backend, XRandR `Backlight`, or `logind`).
+
+## Platform Behavior & OS Limitations
+
+All platforms share the same API, defaults (`isAutoReset = true`, `isAnimate = true`), error codes (`-1` write failure/unsupported, `-2` invalid/null/`NaN` parameter, `-10` missing activity/ability/window binding, `-11` brightness unavailable), value clamping (`0.0`–`1.0`), and change-only event streams (streams do not emit a synthetic initial value on `listen`).
+
+Where behavior differs, it is driven by OS API limitations:
+
+| Capability | Android | iOS | macOS | Windows | Linux | OHOS |
+|---|---|---|---|---|---|---|
+| Application brightness scope | OS per-window (`WindowManager`) | Hardware (`UIScreen`) + lifecycle restore | Hardware (IOKit) + lifecycle restore | Hardware (DDC/CI) + lifecycle restore | Hardware (sysfs/XRandR/logind) + lifecycle restore | OS per-window (`window.Window`) |
+| `setSystemScreenBrightness` | Supported (`WRITE_SETTINGS`) | Supported | Supported (IOKit displays) | Supported (DDC/CI monitors) | Supported (sysfs / XRandR / logind) | Unsupported (`-1`, `canChangeSystemBrightness == false`) |
+| External system change tracking | Live (`ContentObserver`) | Observed while inactive/backgrounded + on resume | 1 Hz polling while listening or inactive + on resume | Refreshed on resume (no polling due to DDC/CI latency) | 1 Hz polling while listening + on resume | Not observed (refreshed on `system` / `reset`) |
+| `isAutoReset` & exit restore | Accepted for parity (OS window-scoped) | Restores on pause/resign; always restores on disconnect | Restores on resign; always restores on terminate | Restores on minimize/deactivate; always restores on close/destroy | Restores on focus loss/minimize; always restores on destroy/dispose | Accepted for parity (OS window-scoped) |
+| `isAnimate` | Accepted for parity | Smooth `CADisplayLink` animation | Accepted for parity | Accepted for parity | Accepted for parity | Accepted for parity |
+| `isAutoBrightness` / `setAutoBrightness` / `onAutoBrightnessChanged` | Supported (`WRITE_SETTINGS` to write) | Unsupported (`null` / `-1` / empty stream) | Unsupported (`null` / `-1` / empty stream) | Unsupported (`null` / `-1` / empty stream) | GNOME only (`null` / `-1` / empty stream on other desktops) | Unsupported (`null` / `-1` / empty stream) |
+
+Additional cross-platform notes:
+* On hardware-brightness platforms (iOS, macOS, Windows, Linux), the plugin captures the current hardware brightness as the system baseline right before applying the first application override so external changes made while the app is focused are preserved on reset or pause.
+* Calling `resetApplicationScreenBrightness` when no override is active performs no hardware/window write and still emits the current brightness on `onApplicationScreenBrightnessChanged` when available.
+* On Linux, raw hardware writes are floored at `1` (instead of `0`) to prevent turning laptop backlights completely off.
 
 ### Linux support
 
@@ -228,9 +248,9 @@ Widget build(BuildContext context) {
 }
 ```
 
-`isAutoBrightness` returns `null` on platforms that cannot report the setting
-(iOS, macOS, Windows and OHOS in this version) and on Android when the system
-setting is not available.
+`isAutoBrightness` returns `null` on platforms/desktops that cannot report the
+setting (iOS, macOS, Windows, OHOS, non-GNOME Linux) and on Android when the
+system setting is not available.
 
 `setAutoBrightness` throws a `PlatformException` with code `-1` and message
 `Unable to change auto brightness mode` when the platform cannot change the
@@ -255,13 +275,15 @@ Widget build(BuildContext context) {
 }
 ```
 
-`onAutoBrightnessChanged` emits whenever the setting changes, including changes
-made by [ScreenBrightness.setAutoBrightness] and by the system settings or the
-quick settings tile.
+`onAutoBrightnessChanged` emits whenever the setting changes (it does not emit
+an initial value on listen), including changes made by
+`ScreenBrightness.setAutoBrightness` and by the system settings or quick
+settings tile.
 
-The stream only emits on platforms that support the setting. On the platforms
-that don't (iOS, macOS, Windows and OHOS in this version) it is an empty stream
-that never emits, so it is safe to listen to it on every platform.
+The stream only emits on platforms that support the setting (Android and GNOME
+Linux). On unsupported platforms/desktops (iOS, macOS, Windows, OHOS, non-GNOME
+Linux) it is an empty stream that never emits, so it is safe to listen to it on
+every platform.
 
 #### Can change system brightness
 ```dart

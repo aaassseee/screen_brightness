@@ -169,6 +169,11 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
   }
 
   private handleGetSystemScreenBrightnessMethodCall(result: MethodResult): void {
+    try {
+      this.systemScreenBrightness = this.getSystemScreenBrightness();
+    } catch (e) {
+      Log.e(TAG, e);
+    }
     if (this.systemScreenBrightness == undefined) {
       result.error("-11", "Could not found system screen brightness value", null);
       return;
@@ -186,14 +191,19 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
   }
 
   private handleGetApplicationScreenBrightnessMethodCall(result: MethodResult): void {
-    let brightness = this.mainWindow?.getWindowProperties().brightness;
-    if (brightness != undefined && brightness >= 0) {
+    if (!this.mainWindow) {
+      result.error("-10", "Unexpected error on ability binding", null);
+      return;
+    }
+    let brightness = this.mainWindow.getWindowProperties().brightness;
+    if (brightness != undefined && !isNaN(brightness) && brightness >= 0) {
       result.success(Math.min(Math.max(brightness, 0), 1));
       return;
     }
 
     try {
       brightness = this.getSystemScreenBrightness();
+      this.systemScreenBrightness = brightness;
       result.success(brightness);
     } catch (e) {
       result.error("-11", "Could not found application screen brightness", null);
@@ -210,18 +220,11 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
       result.error("-2", "Unexpected error on null brightness", null);
       return;
     }
-    const isResetOverride = brightness < 0;
-    const target = isResetOverride ? -1 : Math.min(Math.max(brightness, 0), 1);
+    const target = Math.min(Math.max(brightness, 0), 1);
     try {
       this.mainWindow.setWindowBrightness(target);
-      this.applicationScreenBrightness = isResetOverride ? undefined : target;
-      if (isResetOverride) {
-        if (this.systemScreenBrightness != undefined) {
-          this.handleApplicationScreenBrightnessChanged(this.systemScreenBrightness);
-        }
-      } else {
-        this.handleApplicationScreenBrightnessChanged(target);
-      }
+      this.applicationScreenBrightness = target;
+      this.handleApplicationScreenBrightnessChanged(target);
       result.success(null);
     } catch (e) {
       result.error("-1", "Unable to change application screen brightness", null);
@@ -233,20 +236,24 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
       result.error("-10", "Unexpected error on ability binding", null);
       return;
     }
-    if (this.applicationScreenBrightness == undefined) {
-      result.success(null);
-      return;
+    if (this.applicationScreenBrightness != undefined) {
+      try {
+        this.mainWindow.setWindowBrightness(-1);
+        this.applicationScreenBrightness = undefined;
+      } catch (e) {
+        result.error("-1", "Unable to reset application screen brightness", null);
+        return;
+      }
     }
     try {
-      this.mainWindow.setWindowBrightness(-1);
-      this.applicationScreenBrightness = undefined;
-      if (this.systemScreenBrightness != undefined) {
-        this.handleApplicationScreenBrightnessChanged(this.systemScreenBrightness);
-      }
-      result.success(null);
+      this.systemScreenBrightness = this.getSystemScreenBrightness();
     } catch (e) {
-      result.error("-1", "Unable to reset application screen brightness", null);
+      Log.e(TAG, e);
     }
+    if (this.systemScreenBrightness != undefined) {
+      this.handleApplicationScreenBrightnessChanged(this.systemScreenBrightness);
+    }
+    result.success(null);
   }
 
   private handleApplicationScreenBrightnessChanged(brightness: number) {
@@ -262,8 +269,8 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
   }
 
   private handleSetAutoResetMethodCall(call: MethodCall, result: MethodResult) {
-    let isAutoReset: boolean = call.argument("isAutoReset");
-    if (isAutoReset == null) {
+    let isAutoReset: boolean | null | undefined = call.argument("isAutoReset");
+    if (typeof isAutoReset !== "boolean") {
       result.error("-2", "Unexpected error on null isAutoReset", null);
       return;
     }
@@ -277,8 +284,8 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
   }
 
   private handleSetAnimateMethodCall(call: MethodCall, result: MethodResult) {
-    let isAnimate: boolean = call.argument("isAnimate");
-    if (isAnimate == null) {
+    let isAnimate: boolean | null | undefined = call.argument("isAnimate");
+    if (typeof isAnimate !== "boolean") {
       result.error("-2", "Unexpected error on null isAnimate", null);
       return;
     }
@@ -298,8 +305,8 @@ export default class ScreenBrightnessOhosPlugin implements FlutterPlugin, Method
   }
 
   private handleSetAutoBrightnessMethodCall(call: MethodCall, result: MethodResult): void {
-    let isAutoBrightness: boolean = call.argument("isAutoBrightness");
-    if (isAutoBrightness == null) {
+    let isAutoBrightness: boolean | null | undefined = call.argument("isAutoBrightness");
+    if (typeof isAutoBrightness !== "boolean") {
       result.error("-2", "Unexpected error on null isAutoBrightness", null);
       return;
     }

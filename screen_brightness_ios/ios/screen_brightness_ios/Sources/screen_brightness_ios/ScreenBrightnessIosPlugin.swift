@@ -35,7 +35,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     init(registrar: FlutterPluginRegistrar) {
         self.registrar = registrar
         super.init()
-        systemScreenBrightness = currentScreenBrightness
+        systemScreenBrightness = clampBrightness(currentScreenBrightness)
     }
 
     public static func register(with registrar: FlutterPluginRegistrar) {
@@ -146,7 +146,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     }
     
     private func handleGetApplicationScreenBrightnessMethodCall(result: FlutterResult) {
-        result(currentScreenBrightness)
+        result(clampBrightness(currentScreenBrightness))
     }
     
     private func handleSetApplicationScreenBrightnessMethodCall(call: FlutterMethodCall, result: FlutterResult) {
@@ -178,7 +178,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         // With no override there is nothing to write. Preserve the stream event
         // so reset remains observable without restoring a potentially stale value.
         guard applicationScreenBrightness != nil else {
-            handleApplicationScreenBrightnessChanged(currentScreenBrightness)
+            handleApplicationScreenBrightnessChanged(clampBrightness(currentScreenBrightness))
             result(nil)
             return
         }
@@ -438,6 +438,6 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
             return pending.target
         }
 
-        return currentScreenBrightness
+        return clampBrightness(currentScreenBrightness)
     }
 }

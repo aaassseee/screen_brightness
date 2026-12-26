@@ -57,13 +57,14 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             context?.let {
                 try {
                     val newBrightness = getSystemScreenBrightness(it)
-                    if (abs(newBrightness - systemScreenBrightness) < 1e-4f) {
+                    val previousBrightness = systemScreenBrightness
+                    if (previousBrightness != null && abs(newBrightness - previousBrightness) < 1e-4f) {
                         return
                     }
                     systemScreenBrightness = newBrightness
-                    systemScreenBrightnessChangedStreamHandler?.addScreenBrightnessToEventSink(systemScreenBrightness.toDouble())
+                    systemScreenBrightnessChangedStreamHandler?.addScreenBrightnessToEventSink(newBrightness.toDouble())
                     if (applicationScreenBrightness == null) {
-                        applicationScreenBrightnessChangedStreamHandler?.addScreenBrightnessToEventSink(systemScreenBrightness.toDouble())
+                        applicationScreenBrightnessChangedStreamHandler?.addScreenBrightnessToEventSink(newBrightness.toDouble())
                     }
                 } catch (e: Settings.SettingNotFoundException) {
                     e.printStackTrace()
@@ -101,7 +102,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
      *
      * This value refer to the brightness value between 0 and 1 when the application initialized.
      */
-    private var systemScreenBrightness: Float = 1.0f
+    private var systemScreenBrightness: Float? = null
 
     /**
      * The value which will be set when user called [handleSetApplicationScreenBrightnessMethodCall]
@@ -140,8 +141,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             systemScreenBrightness = getSystemScreenBrightness(flutterPluginBinding.applicationContext)
         } catch (e: Settings.SettingNotFoundException) {
             e.printStackTrace()
-            // fallback to a safe default so the plugin won't crash if the system setting is unavailable
-            systemScreenBrightness = 1.0f
+            systemScreenBrightness = null
         }
 
         context = flutterPluginBinding.applicationContext
@@ -191,7 +191,20 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     }
 
     private fun handleGetSystemScreenBrightnessMethodCall(result: MethodChannel.Result) {
-        result.success(systemScreenBrightness)
+        val current = systemScreenBrightness ?: context?.let {
+            try {
+                getSystemScreenBrightness(it).also { value ->
+                    systemScreenBrightness = value
+                }
+            } catch (_: Settings.SettingNotFoundException) {
+                null
+            }
+        }
+        if (current == null) {
+            result.error("-11", "Could not found system screen brightness value", null)
+            return
+        }
+        result.success(current)
     }
 
     private fun handleSetSystemScreenBrightnessMethodCall(
@@ -268,41 +281,44 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
             return
         }
 
-        // Negative values match WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE (-1)
-        // when the method channel is invoked directly.
-        val isResetOverride = brightness < 0f
-        val useBrightness = if (isResetOverride) {
-            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        } else {
-            clampBrightness(brightness)
-        }
-        val isSet = setWindowsAttributesBrightness(useBrightness)
+        val clampedBrightness = clampBrightness(brightness)
+        val isSet = setWindowsAttributesBrightness(clampedBrightness)
         if (!isSet) {
             result.error("-1", "Unable to change application screen brightness", null)
             return
         }
 
-        applicationScreenBrightness = if (isResetOverride) null else useBrightness
-        handleApplicationScreenBrightnessChanged(
-            if (isResetOverride) systemScreenBrightness else useBrightness
-        )
+        applicationScreenBrightness = clampedBrightness
+        handleApplicationScreenBrightnessChanged(clampedBrightness)
         result.success(null)
     }
 
     private fun handleResetApplicationScreenBrightnessMethodCall(result: MethodChannel.Result) {
-        if (activity == null) {
+        val act = activity
+        if (act == null) {
             result.error("-10", "Unexpected error on activity binding", null)
             return
         }
 
-        val isSet = setWindowsAttributesBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
-        if (!isSet) {
-            result.error("-1", "Unable to reset screen brightness", null)
-            return
+        if (applicationScreenBrightness != null) {
+            val isSet = setWindowsAttributesBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+            if (!isSet) {
+                result.error("-1", "Unable to reset application screen brightness", null)
+                return
+            }
+            applicationScreenBrightness = null
         }
 
-        applicationScreenBrightness = null
-        handleApplicationScreenBrightnessChanged(systemScreenBrightness)
+        val currentBrightness = systemScreenBrightness ?: try {
+            getSystemScreenBrightness(act.applicationContext).also { value ->
+                systemScreenBrightness = value
+            }
+        } catch (_: Settings.SettingNotFoundException) {
+            null
+        }
+        if (currentBrightness != null) {
+            handleApplicationScreenBrightnessChanged(currentBrightness)
+        }
         result.success(null)
     }
 
