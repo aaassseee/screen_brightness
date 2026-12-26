@@ -386,6 +386,9 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         }
         
         let clampedBrightness = clampBrightness(brightness)
+        if let previous = systemScreenBrightness, abs(previous - clampedBrightness) < 0.001 {
+            return
+        }
         systemScreenBrightness = clampedBrightness
         handleSystemScreenBrightnessChanged(clampedBrightness)
         if (applicationScreenBrightness == nil) {

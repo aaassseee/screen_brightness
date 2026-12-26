@@ -45,9 +45,9 @@ namespace screen_brightness
 
 		long maximum_screen_brightness_ = -1;
 
-		long system_screen_brightness_ = -1;
+		double system_screen_brightness_ = -1.0;
 
-		long application_screen_brightness_ = -1;
+		double application_screen_brightness_ = -1.0;
 
 		bool is_auto_reset_ = true;
 
@@ -65,7 +65,7 @@ namespace screen_brightness
 			const flutter::MethodCall<flutter::EncodableValue>& call,
 			std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
-		void HandleSystemScreenBrightnessChanged(long brightness);
+		void HandleSystemScreenBrightnessChanged(double brightness);
 
 		void HandleGetApplicationScreenBrightnessMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
@@ -75,7 +75,7 @@ namespace screen_brightness
 
 		void HandleResetApplicationScreenBrightnessMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
-		void HandleApplicationScreenBrightnessChanged(long brightness);
+		void HandleApplicationScreenBrightnessChanged(double brightness);
 
 		void HandleHasApplicationScreenBrightnessChangedMethodCall(std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) const;
 

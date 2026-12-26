@@ -447,6 +447,7 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
         context?.contentResolver?.unregisterContentObserver(contextObserver)
         context?.contentResolver?.unregisterContentObserver(autoBrightnessObserver)
         context = null
+        lastAutoBrightness = null
         methodChannel.setMethodCallHandler(null)
         systemScreenBrightnessChangedEventChannel.setStreamHandler(null)
         systemScreenBrightnessChangedStreamHandler = null
