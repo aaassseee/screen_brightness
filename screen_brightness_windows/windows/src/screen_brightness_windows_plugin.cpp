@@ -253,18 +253,6 @@ namespace screen_brightness
 			return;
 		}
 
-		// Refresh the active monitor's brightness range in case the window moved
-		// to another display.
-		try
-		{
-			long current_brightness = -1;
-			GetScreenBrightness(minimum_screen_brightness_, current_brightness, maximum_screen_brightness_);
-		}
-		catch (const std::exception&)
-		{
-			// Fall through to EnsureBrightnessRange() below.
-		}
-
 		if (!EnsureBrightnessRange())
 		{
 			result->Error("-1", "Unable to change system screen brightness");
@@ -341,24 +329,32 @@ namespace screen_brightness
 			return;
 		}
 
-		// Refresh the active monitor's brightness range (and capture the current
-		// hardware brightness before applying the first override so external
-		// changes made while focused are not lost on reset).
-		try
+		// Capture the current hardware brightness before applying the first
+		// override so external changes made while focused are not lost on reset.
+		if (application_screen_brightness_ < 0)
 		{
-			long current_brightness = -1;
-			GetScreenBrightness(minimum_screen_brightness_, current_brightness, maximum_screen_brightness_);
-			if (application_screen_brightness_ < 0 && HasValidBrightnessRange() && current_brightness >= 0)
+			try
 			{
-				system_screen_brightness_ = GetScreenBrightnessPercentage(current_brightness);
+				long current_brightness = -1;
+				GetScreenBrightness(minimum_screen_brightness_, current_brightness, maximum_screen_brightness_);
+				if (HasValidBrightnessRange() && current_brightness >= 0)
+				{
+					system_screen_brightness_ = GetScreenBrightnessPercentage(current_brightness);
+				}
+			}
+			catch (const std::exception&)
+			{
+				// Avoid retrying GetScreenBrightness back-to-back; fall back to
+				// any already-valid cached range below.
+			}
+
+			if (!HasValidBrightnessRange())
+			{
+				result->Error("-1", "Unable to change application screen brightness");
+				return;
 			}
 		}
-		catch (const std::exception&)
-		{
-			// Fall through to EnsureBrightnessRange() below.
-		}
-
-		if (!EnsureBrightnessRange())
+		else if (!EnsureBrightnessRange())
 		{
 			result->Error("-1", "Unable to change application screen brightness");
 			return;
@@ -418,16 +414,6 @@ namespace screen_brightness
 		{
 			result->Error("-2", "Unexpected error on null brightness");
 			return;
-		}
-
-		try
-		{
-			long ignored_brightness = -1;
-			GetScreenBrightness(minimum_screen_brightness_, ignored_brightness, maximum_screen_brightness_);
-		}
-		catch (const std::exception&)
-		{
-			// Fall through to EnsureBrightnessRange() below.
 		}
 
 		if (!EnsureBrightnessRange())
@@ -605,6 +591,7 @@ namespace screen_brightness
 		minimum_screen_brightness = minimum_brightness_;
 		screen_brightness = brightness_;
 		maximum_screen_brightness = maximum_brightness_;
+		current_monitor_ = monitor_handler;
 	}
 
 	void ScreenBrightnessWindowsPlugin::SetScreenBrightness(const long screen_brightness)
@@ -646,13 +633,15 @@ namespace screen_brightness
 
 	bool ScreenBrightnessWindowsPlugin::EnsureBrightnessRange()
 	{
-		if (HasValidBrightnessRange())
-		{
-			return true;
-		}
 		if (window_handler_ == nullptr)
 		{
 			return false;
+		}
+
+		const HMONITOR active_monitor = MonitorFromWindow(window_handler_, MONITOR_DEFAULTTOPRIMARY);
+		if (HasValidBrightnessRange() && active_monitor == current_monitor_)
+		{
+			return true;
 		}
 
 		try
@@ -701,16 +690,6 @@ namespace screen_brightness
 
 		if (application_screen_brightness_ >= 0 && system_screen_brightness_ >= 0)
 		{
-			try
-			{
-				long ignored_brightness = -1;
-				GetScreenBrightness(minimum_screen_brightness_, ignored_brightness, maximum_screen_brightness_);
-			}
-			catch (const std::exception&)
-			{
-				// Fall back to the cached range if available.
-			}
-
 			if (!EnsureBrightnessRange())
 			{
 				return;

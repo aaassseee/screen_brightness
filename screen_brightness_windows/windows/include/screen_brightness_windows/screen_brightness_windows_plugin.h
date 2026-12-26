@@ -33,6 +33,8 @@ namespace screen_brightness
 
 		HWND window_handler_ = nullptr;
 
+		HMONITOR current_monitor_ = nullptr;
+
 		int window_proc_id_ = -1;
 
 		ScreenBrightnessChangedStreamHandler* system_screen_brightness_changed_stream_handler_ = nullptr;
