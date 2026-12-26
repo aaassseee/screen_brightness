@@ -8,6 +8,11 @@ namespace screen_brightness
 	class ScreenBrightnessChangedStreamHandler final : public BaseStreamHandler<flutter::EncodableValue>
 	{
 	public:
+		explicit ScreenBrightnessChangedStreamHandler(OnListenChangedCallback on_listen_changed = nullptr)
+			: BaseStreamHandler<flutter::EncodableValue>(std::move(on_listen_changed))
+		{
+		}
+
 		void AddScreenBrightnessToEventSink(double brightness) const;
 	};
 }

@@ -9,50 +9,70 @@
 
 namespace screen_brightness
 {
+	namespace
+	{
+		constexpr auto kBrightnessPollInterval = std::chrono::milliseconds(500);
+		constexpr auto kBrightnessPollErrorBackoff = std::chrono::milliseconds(2000);
+		constexpr auto kBrightnessWriteCooldown = std::chrono::milliseconds(500);
+		constexpr double kBrightnessChangeEpsilon = 0.001;
+		constexpr wchar_t kBrightnessPolledMessageName[] =
+			L"com.aaassseee.screen_brightness.BRIGHTNESS_POLLED";
+	}
 
 	// static
 	void ScreenBrightnessWindowsPlugin::RegisterWithRegistrar(
 		flutter::PluginRegistrarWindows* registrar)
 	{
 		auto plugin = std::make_unique<ScreenBrightnessWindowsPlugin>(registrar);
+		auto* plugin_pointer = plugin.get();
 
-		const auto method_channel =
+		plugin->method_channel_ =
 			std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
 				registrar->messenger(), "github.com/aaassseee/screen_brightness",
 				&flutter::StandardMethodCodec::GetInstance());
-		method_channel->SetMethodCallHandler
-		([plugin_pointer = plugin.get()](const auto& call, auto result)
+		plugin->method_channel_->SetMethodCallHandler
+		([plugin_pointer](const auto& call, auto result)
 			{
 				plugin_pointer->HandleMethodCall(call, std::move(result));
 			});
 
-		const auto system_screen_brightness_changed_event_channel =
+		plugin->system_screen_brightness_changed_event_channel_ =
 			std::make_unique<flutter::EventChannel<flutter::EncodableValue>>(
 				registrar->messenger(), "github.com/aaassseee/screen_brightness/system_brightness_changed",
 				&flutter::StandardMethodCodec::GetInstance());
 
-		plugin->system_screen_brightness_changed_stream_handler_ = new ScreenBrightnessChangedStreamHandler();
+		plugin->system_screen_brightness_changed_stream_handler_ = new ScreenBrightnessChangedStreamHandler(
+			[plugin_pointer](const bool is_listening)
+			{
+				plugin_pointer->is_system_brightness_stream_listening_ = is_listening;
+				plugin_pointer->UpdateBrightnessPolling();
+			});
 		std::unique_ptr<flutter::StreamHandler<flutter::EncodableValue>>
 			system_screen_brightness_changed_stream_handler_unique_pointer
 		{
 			static_cast<flutter::StreamHandler<flutter::EncodableValue>*>(plugin->system_screen_brightness_changed_stream_handler_)
 		};
-		system_screen_brightness_changed_event_channel->SetStreamHandler(std::move(system_screen_brightness_changed_stream_handler_unique_pointer));
+		plugin->system_screen_brightness_changed_event_channel_->SetStreamHandler(std::move(system_screen_brightness_changed_stream_handler_unique_pointer));
 
-		const auto application_screen_brightness_changed_event_channel =
+		plugin->application_screen_brightness_changed_event_channel_ =
 			std::make_unique<flutter::EventChannel<flutter::EncodableValue>>(
 				registrar->messenger(), "github.com/aaassseee/screen_brightness/application_brightness_changed",
 				&flutter::StandardMethodCodec::GetInstance());
 
-		plugin->application_screen_brightness_changed_stream_handler_ = new ScreenBrightnessChangedStreamHandler();
+		plugin->application_screen_brightness_changed_stream_handler_ = new ScreenBrightnessChangedStreamHandler(
+			[plugin_pointer](const bool is_listening)
+			{
+				plugin_pointer->is_application_brightness_stream_listening_ = is_listening;
+				plugin_pointer->UpdateBrightnessPolling();
+			});
 		std::unique_ptr<flutter::StreamHandler<flutter::EncodableValue>>
 			application_screen_brightness_changed_stream_handler_unique_pointer
 		{
 			static_cast<flutter::StreamHandler<flutter::EncodableValue>*>(plugin->application_screen_brightness_changed_stream_handler_)
 		};
-		application_screen_brightness_changed_event_channel->SetStreamHandler(std::move(application_screen_brightness_changed_stream_handler_unique_pointer));
+		plugin->application_screen_brightness_changed_event_channel_->SetStreamHandler(std::move(application_screen_brightness_changed_stream_handler_unique_pointer));
 
-		const auto auto_brightness_changed_event_channel =
+		plugin->auto_brightness_changed_event_channel_ =
 			std::make_unique<flutter::EventChannel<flutter::EncodableValue>>(
 				registrar->messenger(), "github.com/aaassseee/screen_brightness/auto_brightness_changed",
 				&flutter::StandardMethodCodec::GetInstance());
@@ -65,7 +85,7 @@ namespace screen_brightness
 		{
 			static_cast<flutter::StreamHandler<flutter::EncodableValue>*>(plugin->auto_brightness_changed_stream_handler_)
 		};
-		auto_brightness_changed_event_channel->SetStreamHandler(std::move(auto_brightness_changed_stream_handler_unique_pointer));
+		plugin->auto_brightness_changed_event_channel_->SetStreamHandler(std::move(auto_brightness_changed_stream_handler_unique_pointer));
 
 		registrar->AddPlugin(std::move(plugin));
 	}
@@ -73,10 +93,17 @@ namespace screen_brightness
 	ScreenBrightnessWindowsPlugin::ScreenBrightnessWindowsPlugin(
 		flutter::PluginRegistrarWindows* registrar) : registrar_(registrar)
 	{
+		brightness_polled_message_ = RegisterWindowMessageW(kBrightnessPolledMessageName);
+
 		auto* view = registrar->GetView();
 		window_handler_ = view != nullptr ? view->GetNativeWindow() : nullptr;
 		if (window_handler_ != nullptr)
 		{
+			HWND root_window = GetAncestor(window_handler_, GA_ROOT);
+			ui_top_level_window_ = root_window != nullptr ? root_window : window_handler_;
+			poll_window_handler_ = window_handler_;
+			poll_top_level_window_ = ui_top_level_window_;
+
 			try
 			{
 				long current_brightness = -1;
@@ -101,8 +128,28 @@ namespace screen_brightness
 
 	ScreenBrightnessWindowsPlugin::~ScreenBrightnessWindowsPlugin()
 	{
+		StopBrightnessPolling();
 		OnApplicationPause();
 		registrar_->UnregisterTopLevelWindowProcDelegate(window_proc_id_);
+		if (method_channel_ != nullptr)
+		{
+			method_channel_->SetMethodCallHandler(nullptr);
+		}
+		if (system_screen_brightness_changed_event_channel_ != nullptr)
+		{
+			system_screen_brightness_changed_event_channel_->SetStreamHandler(nullptr);
+			system_screen_brightness_changed_stream_handler_ = nullptr;
+		}
+		if (application_screen_brightness_changed_event_channel_ != nullptr)
+		{
+			application_screen_brightness_changed_event_channel_->SetStreamHandler(nullptr);
+			application_screen_brightness_changed_stream_handler_ = nullptr;
+		}
+		if (auto_brightness_changed_event_channel_ != nullptr)
+		{
+			auto_brightness_changed_event_channel_->SetStreamHandler(nullptr);
+			auto_brightness_changed_stream_handler_ = nullptr;
+		}
 	}
 
 	void ScreenBrightnessWindowsPlugin::HandleMethodCall(
@@ -192,7 +239,7 @@ namespace screen_brightness
 
 	void ScreenBrightnessWindowsPlugin::HandleGetSystemScreenBrightnessMethodCall(const std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
 	{
-		if (system_screen_brightness_ < 0 && application_screen_brightness_ < 0 && window_handler_ != nullptr)
+		if (application_screen_brightness_ < 0 && window_handler_ != nullptr)
 		{
 			try
 			{
@@ -200,12 +247,18 @@ namespace screen_brightness
 				GetScreenBrightness(minimum_screen_brightness_, current_brightness, maximum_screen_brightness_);
 				if (HasValidBrightnessRange() && current_brightness >= 0)
 				{
-					system_screen_brightness_ = GetScreenBrightnessPercentage(current_brightness);
+					const double live_brightness = GetScreenBrightnessPercentage(current_brightness);
+					if (system_screen_brightness_ < 0)
+					{
+						system_screen_brightness_ = live_brightness;
+					}
+					result->Success(live_brightness);
+					return;
 				}
 			}
 			catch (const std::exception&)
 			{
-				// Keep system_screen_brightness_ unset and report -11 below.
+				// Fall back to cached system_screen_brightness_ below.
 			}
 		}
 
@@ -369,6 +422,7 @@ namespace screen_brightness
 
 			application_screen_brightness_ = applied_brightness;
 			is_paused_ = false;
+			UpdatePollFlags();
 			HandleApplicationScreenBrightnessChanged(applied_brightness);
 			result->Success();
 		}
@@ -427,6 +481,7 @@ namespace screen_brightness
 			SetScreenBrightness(GetScreenBrightnessValueByPercentage(system_screen_brightness_));
 
 			application_screen_brightness_ = -1.0;
+			UpdatePollFlags();
 			HandleApplicationScreenBrightnessChanged(system_screen_brightness_);
 			result->Success();
 		}
@@ -516,6 +571,19 @@ namespace screen_brightness
 
 	std::optional<LRESULT> ScreenBrightnessWindowsPlugin::HandleWindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	{
+		if (hWnd != nullptr && hWnd != ui_top_level_window_ && window_handler_ != nullptr)
+		{
+			ui_top_level_window_ = hWnd;
+			std::lock_guard<std::mutex> lock(poll_mutex_);
+			poll_top_level_window_ = hWnd;
+		}
+
+		if (brightness_polled_message_ != 0 && message == brightness_polled_message_)
+		{
+			HandleBrightnessPolledMessage();
+			return 0;
+		}
+
 		switch (message)
 		{
 		case WM_SIZE:
@@ -537,16 +605,34 @@ namespace screen_brightness
 			}
 			break;
 
-		case WM_DESTROY:
 		case WM_CLOSE:
 			OnApplicationPause();
+			break;
+
+		case WM_DESTROY:
+			OnApplicationPause();
+			StopBrightnessPolling();
+			window_handler_ = nullptr;
+			ui_top_level_window_ = nullptr;
+			{
+				std::lock_guard<std::mutex> lock(poll_mutex_);
+				poll_window_handler_ = nullptr;
+				poll_top_level_window_ = nullptr;
+			}
 			break;
 
 		case WM_ACTIVATEAPP:
 			bool is_activate = bool(wParam);
 			if (is_activate)
 			{
-				OnApplicationResume();
+				if (is_paused_)
+				{
+					OnApplicationResume();
+				}
+				else if (application_screen_brightness_ < 0)
+				{
+					SyncSystemBrightnessFromHardware();
+				}
 				break;
 			}
 			if (is_auto_reset_)
@@ -560,37 +646,66 @@ namespace screen_brightness
 		return std::nullopt;
 	}
 
-	void ScreenBrightnessWindowsPlugin::GetScreenBrightness(long& minimum_screen_brightness, long& screen_brightness, long& maximum_screen_brightness)
+	bool ScreenBrightnessWindowsPlugin::TryReadMonitorBrightness(
+		HWND hwnd,
+		long& minimum_screen_brightness,
+		long& screen_brightness,
+		long& maximum_screen_brightness,
+		HMONITOR& monitor_handler)
 	{
-		DWORD physical_monitor_array_size = 0;
-		HMONITOR monitor_handler = MonitorFromWindow(window_handler_, MONITOR_DEFAULTTOPRIMARY);
-		DWORD minimum_brightness_ = 0, brightness_ = 0, maximum_brightness_ = 0;
+		if (hwnd == nullptr)
+		{
+			return false;
+		}
 
-		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor_handler, &physical_monitor_array_size) ||
+		std::lock_guard<std::mutex> io_lock(monitor_io_mutex_);
+
+		DWORD physical_monitor_array_size = 0;
+		HMONITOR resolved_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+		DWORD minimum_brightness = 0, brightness = 0, maximum_brightness = 0;
+
+		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(resolved_monitor, &physical_monitor_array_size) ||
 			physical_monitor_array_size == 0)
 		{
-			throw std::runtime_error("Problem getting numbers of monitor");
+			return false;
 		}
 
 		std::vector<PHYSICAL_MONITOR> physical_monitors(physical_monitor_array_size);
 
-		if (!GetPhysicalMonitorsFromHMONITOR(monitor_handler, physical_monitor_array_size, physical_monitors.data()))
+		if (!GetPhysicalMonitorsFromHMONITOR(resolved_monitor, physical_monitor_array_size, physical_monitors.data()))
 		{
-			throw std::runtime_error("Problem getting physical monitors");
+			return false;
 		}
 
 		const BOOL success = GetMonitorBrightness(
-			physical_monitors[0].hPhysicalMonitor, &minimum_brightness_, &brightness_, &maximum_brightness_);
+			physical_monitors[0].hPhysicalMonitor, &minimum_brightness, &brightness, &maximum_brightness);
 		DestroyPhysicalMonitors(physical_monitor_array_size, physical_monitors.data());
 
 		if (!success)
 		{
+			return false;
+		}
+
+		minimum_screen_brightness = static_cast<long>(minimum_brightness);
+		screen_brightness = static_cast<long>(brightness);
+		maximum_screen_brightness = static_cast<long>(maximum_brightness);
+		monitor_handler = resolved_monitor;
+		return true;
+	}
+
+	void ScreenBrightnessWindowsPlugin::GetScreenBrightness(long& minimum_screen_brightness, long& screen_brightness, long& maximum_screen_brightness)
+	{
+		HMONITOR monitor_handler = nullptr;
+		if (!TryReadMonitorBrightness(
+			window_handler_,
+			minimum_screen_brightness,
+			screen_brightness,
+			maximum_screen_brightness,
+			monitor_handler))
+		{
 			throw std::runtime_error("Problem getting monitor brightness");
 		}
 
-		minimum_screen_brightness = minimum_brightness_;
-		screen_brightness = brightness_;
-		maximum_screen_brightness = maximum_brightness_;
 		current_monitor_ = monitor_handler;
 	}
 
@@ -601,24 +716,38 @@ namespace screen_brightness
 			throw std::runtime_error("Invalid screen brightness");
 		}
 
-		DWORD physical_monitor_array_size = 0;
-		HMONITOR monitor_handler = MonitorFromWindow(window_handler_, MONITOR_DEFAULTTOPRIMARY);
-
-		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor_handler, &physical_monitor_array_size) ||
-			physical_monitor_array_size == 0)
+		if (window_handler_ == nullptr)
 		{
-			throw std::runtime_error("Problem getting numbers of monitor");
+			throw std::runtime_error("Invalid window handler");
 		}
 
-		std::vector<PHYSICAL_MONITOR> physical_monitors(physical_monitor_array_size);
+		RecordHardwareWrite();
 
-		if (!GetPhysicalMonitorsFromHMONITOR(monitor_handler, physical_monitor_array_size, physical_monitors.data()))
+		BOOL success = FALSE;
 		{
-			throw std::runtime_error("Problem getting physical monitors");
+			std::lock_guard<std::mutex> io_lock(monitor_io_mutex_);
+
+			DWORD physical_monitor_array_size = 0;
+			HMONITOR monitor_handler = MonitorFromWindow(window_handler_, MONITOR_DEFAULTTOPRIMARY);
+
+			if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor_handler, &physical_monitor_array_size) ||
+				physical_monitor_array_size == 0)
+			{
+				throw std::runtime_error("Problem getting numbers of monitor");
+			}
+
+			std::vector<PHYSICAL_MONITOR> physical_monitors(physical_monitor_array_size);
+
+			if (!GetPhysicalMonitorsFromHMONITOR(monitor_handler, physical_monitor_array_size, physical_monitors.data()))
+			{
+				throw std::runtime_error("Problem getting physical monitors");
+			}
+
+			success = SetMonitorBrightness(physical_monitors[0].hPhysicalMonitor, screen_brightness);
+			DestroyPhysicalMonitors(physical_monitor_array_size, physical_monitors.data());
 		}
 
-		const BOOL success = SetMonitorBrightness(physical_monitors[0].hPhysicalMonitor, screen_brightness);
-		DestroyPhysicalMonitors(physical_monitor_array_size, physical_monitors.data());
+		RecordHardwareWrite();
 
 		if (!success)
 		{
@@ -682,6 +811,242 @@ namespace screen_brightness
 		return static_cast<long>(std::lround((percentage * (maximum_screen_brightness_ - minimum_screen_brightness_)) + minimum_screen_brightness_));
 	}
 
+	void ScreenBrightnessWindowsPlugin::UpdateBrightnessPolling()
+	{
+		UpdatePollFlags();
+		const bool should_poll =
+			(is_system_brightness_stream_listening_ || is_application_brightness_stream_listening_) &&
+			window_handler_ != nullptr &&
+			brightness_polled_message_ != 0;
+		if (should_poll)
+		{
+			StartBrightnessPolling();
+		}
+		else
+		{
+			StopBrightnessPolling();
+		}
+	}
+
+	void ScreenBrightnessWindowsPlugin::StartBrightnessPolling()
+	{
+		if (poll_thread_.joinable())
+		{
+			return;
+		}
+
+		// Re-resolve the top-level window here because RegisterPlugins() runs
+		// before SetParent() attaches the FlutterView to its top-level HWND.
+		if (window_handler_ != nullptr)
+		{
+			HWND root_window = GetAncestor(window_handler_, GA_ROOT);
+			if (root_window != nullptr)
+			{
+				ui_top_level_window_ = root_window;
+			}
+		}
+
+		{
+			std::lock_guard<std::mutex> lock(poll_mutex_);
+			poll_stop_ = false;
+			poll_window_handler_ = window_handler_;
+			poll_top_level_window_ = ui_top_level_window_;
+			poll_skip_hardware_ = !is_paused_ && application_screen_brightness_ >= 0;
+		}
+
+		poll_thread_ = std::thread([this]()
+			{
+				BrightnessPollLoop();
+			});
+	}
+
+	void ScreenBrightnessWindowsPlugin::StopBrightnessPolling()
+	{
+		{
+			std::lock_guard<std::mutex> lock(poll_mutex_);
+			poll_stop_ = true;
+			has_pending_polled_brightness_ = false;
+		}
+		poll_cv_.notify_all();
+
+		if (poll_thread_.joinable())
+		{
+			poll_thread_.join();
+		}
+	}
+
+	void ScreenBrightnessWindowsPlugin::UpdatePollFlags()
+	{
+		std::lock_guard<std::mutex> lock(poll_mutex_);
+		poll_skip_hardware_ = !is_paused_ && application_screen_brightness_ >= 0;
+		if (poll_skip_hardware_)
+		{
+			has_pending_polled_brightness_ = false;
+		}
+	}
+
+	void ScreenBrightnessWindowsPlugin::RecordHardwareWrite()
+	{
+		std::lock_guard<std::mutex> lock(poll_mutex_);
+		last_write_time_ = std::chrono::steady_clock::now();
+		has_pending_polled_brightness_ = false;
+	}
+
+	void ScreenBrightnessWindowsPlugin::BrightnessPollLoop()
+	{
+		auto next_wait = kBrightnessPollInterval;
+		while (true)
+		{
+			HWND hwnd = nullptr;
+			bool skip_hardware = false;
+			std::chrono::steady_clock::time_point last_write{};
+			{
+				std::unique_lock<std::mutex> lock(poll_mutex_);
+				poll_cv_.wait_for(lock, next_wait, [this]() { return poll_stop_; });
+				if (poll_stop_)
+				{
+					return;
+				}
+				hwnd = poll_window_handler_;
+				skip_hardware = poll_skip_hardware_;
+				last_write = last_write_time_;
+			}
+
+			if (hwnd == nullptr || skip_hardware)
+			{
+				next_wait = kBrightnessPollInterval;
+				continue;
+			}
+
+			const auto now = std::chrono::steady_clock::now();
+			if (last_write != std::chrono::steady_clock::time_point{} &&
+				now - last_write < kBrightnessWriteCooldown)
+			{
+				next_wait = kBrightnessPollInterval;
+				continue;
+			}
+
+			long min_b = -1;
+			long cur_b = -1;
+			long max_b = -1;
+			HMONITOR monitor = nullptr;
+			if (!TryReadMonitorBrightness(hwnd, min_b, cur_b, max_b, monitor))
+			{
+				next_wait = kBrightnessPollErrorBackoff;
+				continue;
+			}
+
+			next_wait = kBrightnessPollInterval;
+
+			HWND notify_hwnd = nullptr;
+			{
+				std::lock_guard<std::mutex> lock(poll_mutex_);
+				if (poll_stop_)
+				{
+					return;
+				}
+				if (poll_skip_hardware_ ||
+					(last_write_time_ != std::chrono::steady_clock::time_point{} &&
+					 std::chrono::steady_clock::now() - last_write_time_ < kBrightnessWriteCooldown))
+				{
+					continue;
+				}
+				pending_polled_min_ = min_b;
+				pending_polled_current_ = cur_b;
+				pending_polled_max_ = max_b;
+				pending_polled_monitor_ = monitor;
+				has_pending_polled_brightness_ = true;
+				notify_hwnd = poll_top_level_window_;
+			}
+
+			if (notify_hwnd != nullptr && brightness_polled_message_ != 0)
+			{
+				PostMessageW(notify_hwnd, brightness_polled_message_, 0, 0);
+			}
+		}
+	}
+
+	void ScreenBrightnessWindowsPlugin::HandleBrightnessPolledMessage()
+	{
+		long min_b = -1;
+		long cur_b = -1;
+		long max_b = -1;
+		HMONITOR monitor = nullptr;
+		{
+			std::lock_guard<std::mutex> lock(poll_mutex_);
+			if (!has_pending_polled_brightness_)
+			{
+				return;
+			}
+			has_pending_polled_brightness_ = false;
+			min_b = pending_polled_min_;
+			cur_b = pending_polled_current_;
+			max_b = pending_polled_max_;
+			monitor = pending_polled_monitor_;
+		}
+
+		if (!is_paused_ && application_screen_brightness_ >= 0)
+		{
+			return;
+		}
+
+		if (min_b < 0 || max_b <= min_b || cur_b < 0)
+		{
+			return;
+		}
+
+		minimum_screen_brightness_ = min_b;
+		maximum_screen_brightness_ = max_b;
+		current_monitor_ = monitor;
+
+		const double brightness = GetScreenBrightnessPercentage(cur_b);
+		if (system_screen_brightness_ >= 0 &&
+			std::fabs(brightness - system_screen_brightness_) < kBrightnessChangeEpsilon)
+		{
+			return;
+		}
+
+		system_screen_brightness_ = brightness;
+		HandleSystemScreenBrightnessChanged(brightness);
+		if (application_screen_brightness_ < 0)
+		{
+			HandleApplicationScreenBrightnessChanged(brightness);
+		}
+	}
+
+	void ScreenBrightnessWindowsPlugin::SyncSystemBrightnessFromHardware()
+	{
+		if (window_handler_ == nullptr)
+		{
+			return;
+		}
+
+		try
+		{
+			long current_brightness = -1;
+			GetScreenBrightness(minimum_screen_brightness_, current_brightness, maximum_screen_brightness_);
+			if (HasValidBrightnessRange() && current_brightness >= 0)
+			{
+				const double new_brightness = GetScreenBrightnessPercentage(current_brightness);
+				const bool changed = system_screen_brightness_ < 0 ||
+					std::fabs(new_brightness - system_screen_brightness_) >= kBrightnessChangeEpsilon;
+				system_screen_brightness_ = new_brightness;
+				if (changed)
+				{
+					HandleSystemScreenBrightnessChanged(system_screen_brightness_);
+					if (application_screen_brightness_ < 0)
+					{
+						HandleApplicationScreenBrightnessChanged(system_screen_brightness_);
+					}
+				}
+			}
+		}
+		catch (const std::exception& exception)
+		{
+			std::cout << exception.what() << std::endl;
+		}
+	}
+
 	void ScreenBrightnessWindowsPlugin::OnApplicationPause() {
 		if (is_paused_)
 		{
@@ -706,6 +1071,7 @@ namespace screen_brightness
 		}
 
 		is_paused_ = true;
+		UpdatePollFlags();
 	}
 
 	void ScreenBrightnessWindowsPlugin::OnApplicationResume() {
@@ -714,33 +1080,12 @@ namespace screen_brightness
 			return;
 		}
 		is_paused_ = false;
+		UpdatePollFlags();
 
-		try
+		SyncSystemBrightnessFromHardware();
+		if (application_screen_brightness_ < 0)
 		{
-			long current_brightness = -1;
-			GetScreenBrightness(minimum_screen_brightness_, current_brightness, maximum_screen_brightness_);
-			if (HasValidBrightnessRange() && current_brightness >= 0)
-			{
-				system_screen_brightness_ = GetScreenBrightnessPercentage(current_brightness);
-				HandleSystemScreenBrightnessChanged(system_screen_brightness_);
-				if (application_screen_brightness_ < 0)
-				{
-					HandleApplicationScreenBrightnessChanged(system_screen_brightness_);
-					return;
-				}
-			}
-			else if (application_screen_brightness_ < 0)
-			{
-				return;
-			}
-		}
-		catch (const std::exception& exception)
-		{
-			std::cout << exception.what() << std::endl;
-			if (application_screen_brightness_ < 0)
-			{
-				return;
-			}
+			return;
 		}
 
 		if (!EnsureBrightnessRange())
