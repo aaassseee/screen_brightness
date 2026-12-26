@@ -19,7 +19,7 @@ While the system or application brightness stream is listened to, the plugin pol
 ## Behaviour notes
 
 * `isAutoReset` and `isAnimate` default to `true`, like the other platforms. `setAnimate` is accepted for API parity, but the hardware write is applied immediately and is not animated.
-* Captures the current hardware brightness as the system baseline right before the first application override so external changes made while the window is focused are preserved on reset or pause.
+* Captures the current hardware brightness as the system baseline right before the first application override so external changes made while the window is focused are preserved on reset or pause; `system` reads live hardware brightness when no application override is active.
 * Losing the window focus (`is-active`) or minimizing is treated as the application leaving the foreground, the same way the Windows implementation treats `WM_ACTIVATEAPP`, so alt-tabbing or opening a system dialog restores the system brightness until the window is focused again. Call `setAutoReset(false)` to opt out; active overrides are still restored when the window is destroyed or the plugin is disposed.
 * Event streams emit only when values change (no synthetic initial value on `listen`), matching the other platforms.
 * The brightness backends (sysfs, logind, and X11 when its minimum is `0`) floor the written raw value at `1`, because writing `0` turns many panels fully off and leaves the user with a black screen and no way to raise the brightness from the application again.

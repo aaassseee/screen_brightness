@@ -8,6 +8,7 @@
 
 ### Fix
 
+* observe `UIScreen.brightnessDidChangeNotification` while active (when no application override is set, with internal write/animation guards so iOS Auto-Brightness is preserved), read live brightness from `system` when no override is active, and deduplicate resume emissions
 * replace the `Thread.sleep` based brightness animation with `CADisplayLink` so it always ends on the target brightness
 * finish a running restore animation when the app enters background, `CADisplayLink` stops ticking there
 * stop the running animation when the engine is detached

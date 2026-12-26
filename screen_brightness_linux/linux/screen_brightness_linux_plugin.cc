@@ -233,6 +233,31 @@ screen_brightness_linux_plugin_handle_application_screen_brightness_changed(Scre
     }
 }
 
+static void screen_brightness_linux_plugin_sync_system_brightness(
+        ScreenBrightnessLinuxPlugin *self) {
+    double minimum_brightness = -1;
+    double maximum_brightness = -1;
+    double current_brightness = -1;
+    if (!screen_brightness_linux_plugin_get_brightness(minimum_brightness, maximum_brightness,
+                                                       current_brightness)) {
+        return;
+    }
+
+    const double brightness = screen_brightness_linux_plugin_brightness_percentage(
+            minimum_brightness, maximum_brightness, current_brightness);
+    const gboolean changed = self->system_brightness_ == -1 ||
+                             std::fabs(brightness - self->system_brightness_) >= 0.001;
+    self->system_brightness_ = brightness;
+    if (!changed) {
+        return;
+    }
+
+    screen_brightness_linux_plugin_handle_system_screen_brightness_changed(self, brightness);
+    if (self->application_brightness_ == -1) {
+        screen_brightness_linux_plugin_handle_application_screen_brightness_changed(self, brightness);
+    }
+}
+
 // Live brightness change detection. While at least one of the brightness event
 // channels is listened to, poll the hardware and emit on external changes
 // (brightness keys, desktop settings, other applications).
@@ -246,26 +271,7 @@ static gboolean screen_brightness_linux_plugin_poll_brightness(gpointer user_dat
         return G_SOURCE_CONTINUE;
     }
 
-    double minimum_brightness = -1;
-    double maximum_brightness = -1;
-    double current_brightness = -1;
-    if (!screen_brightness_linux_plugin_get_brightness(minimum_brightness, maximum_brightness,
-                                                       current_brightness)) {
-        return G_SOURCE_CONTINUE;
-    }
-
-    const double brightness = screen_brightness_linux_plugin_brightness_percentage(
-            minimum_brightness, maximum_brightness, current_brightness);
-    if (self->system_brightness_ != -1 &&
-        std::fabs(brightness - self->system_brightness_) < 0.001) {
-        return G_SOURCE_CONTINUE;
-    }
-
-    self->system_brightness_ = brightness;
-    screen_brightness_linux_plugin_handle_system_screen_brightness_changed(self, brightness);
-    if (self->application_brightness_ == -1) {
-        screen_brightness_linux_plugin_handle_application_screen_brightness_changed(self, brightness);
-    }
+    screen_brightness_linux_plugin_sync_system_brightness(self);
     return G_SOURCE_CONTINUE;
 }
 
@@ -304,23 +310,8 @@ static void screen_brightness_linux_plugin_on_application_resume(ScreenBrightnes
     }
     self->is_paused = FALSE;
 
-    double minimum_brightness = -1;
-    double maximum_brightness = -1;
-    double current_brightness = -1;
-
-    if (screen_brightness_linux_plugin_get_brightness(minimum_brightness, maximum_brightness,
-                                                      current_brightness)) {
-        const double system_brightness = screen_brightness_linux_plugin_brightness_percentage(
-                minimum_brightness, maximum_brightness, current_brightness);
-        self->system_brightness_ = system_brightness;
-        screen_brightness_linux_plugin_handle_system_screen_brightness_changed(self, system_brightness);
-
-        if (self->application_brightness_ == -1) {
-            screen_brightness_linux_plugin_handle_application_screen_brightness_changed(
-                    self, system_brightness);
-            return;
-        }
-    } else if (self->application_brightness_ == -1) {
+    screen_brightness_linux_plugin_sync_system_brightness(self);
+    if (self->application_brightness_ == -1) {
         return;
     }
 
@@ -332,14 +323,20 @@ static void screen_brightness_linux_plugin_on_application_resume(ScreenBrightnes
 static void
 screen_brightness_linux_plugin_handle_get_system_screen_brightness_method_call(ScreenBrightnessLinuxPlugin *self,
                                                                                 FlMethodCall *method_call) {
-    if (self->system_brightness_ == -1 && self->application_brightness_ == -1) {
+    if (self->application_brightness_ == -1) {
         double minimum_brightness = -1;
         double maximum_brightness = -1;
         double current_brightness = -1;
         if (screen_brightness_linux_plugin_get_brightness(
                 minimum_brightness, maximum_brightness, current_brightness)) {
-            self->system_brightness_ = screen_brightness_linux_plugin_brightness_percentage(
+            const double live_brightness = screen_brightness_linux_plugin_brightness_percentage(
                     minimum_brightness, maximum_brightness, current_brightness);
+            if (self->system_brightness_ == -1) {
+                self->system_brightness_ = live_brightness;
+            }
+            g_autoptr(FlValue) result = fl_value_new_float(live_brightness);
+            fl_method_call_respond_success(method_call, result, nullptr);
+            return;
         }
     }
 
@@ -656,8 +653,13 @@ static void on_toplevel_notify_is_active(GObject *object, GParamSpec *pspec, gpo
     g_object_get(object, "is-active", &is_active, NULL);
     if (is_active) {
         // Always pair any prior pause with a resume, even if is_auto_reset_
-        // was disabled while inactive.
-        screen_brightness_linux_plugin_on_application_resume(self);
+        // was disabled while inactive. When not paused and no app override is
+        // active, still refresh system brightness from hardware.
+        if (self->is_paused) {
+            screen_brightness_linux_plugin_on_application_resume(self);
+        } else if (self->application_brightness_ == -1) {
+            screen_brightness_linux_plugin_sync_system_brightness(self);
+        }
     } else if (self->is_auto_reset_) {
         screen_brightness_linux_plugin_on_application_pause(self);
     }
@@ -673,7 +675,11 @@ static gboolean on_toplevel_window_state_event(GtkWidget *widget, GdkEventWindow
                 screen_brightness_linux_plugin_on_application_pause(self);
             }
         } else {
-            screen_brightness_linux_plugin_on_application_resume(self);
+            if (self->is_paused) {
+                screen_brightness_linux_plugin_on_application_resume(self);
+            } else if (self->application_brightness_ == -1) {
+                screen_brightness_linux_plugin_sync_system_brightness(self);
+            }
         }
     }
     return FALSE;

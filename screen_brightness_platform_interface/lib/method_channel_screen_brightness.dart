@@ -31,10 +31,10 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform {
   ///
   /// Platform difference:
   /// - Android / OHOS: reads the OS system brightness setting.
-  /// - iOS / macOS / Windows / Linux: returns the tracked system brightness
-  ///   baseline (refreshed on resume, before the first application override,
-  ///   lazily on read if initially unavailable, and via live
-  ///   observation/polling where supported).
+  /// - iOS / macOS / Windows / Linux: reads live hardware brightness when no
+  ///   application override is active; while an application override is active,
+  ///   returns the tracked system brightness baseline (refreshed on resume,
+  ///   before the first application override, and via live observation/polling).
   ///
   /// Throws [PlatformException] with code and message:
   ///

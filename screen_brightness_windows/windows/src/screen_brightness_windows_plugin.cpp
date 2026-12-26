@@ -600,7 +600,14 @@ namespace screen_brightness
 
 			case SIZE_MAXIMIZED:
 			case SIZE_RESTORED:
-				OnApplicationResume();
+				if (is_paused_)
+				{
+					OnApplicationResume();
+				}
+				else if (application_screen_brightness_ < 0)
+				{
+					SyncSystemBrightnessFromHardware();
+				}
 				break;
 			}
 			break;
