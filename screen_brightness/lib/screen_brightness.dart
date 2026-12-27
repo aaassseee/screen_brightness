@@ -48,10 +48,10 @@ class ScreenBrightness {
   ///
   /// Platform difference:
   /// - Android / OHOS: reads the OS system brightness setting.
-  /// - iOS / macOS / Windows / Linux: returns the tracked system brightness
-  ///   baseline (refreshed on resume, before the first application override,
-  ///   lazily on read if initially unavailable, and via live
-  ///   observation/polling where supported).
+  /// - iOS / macOS / Windows / Linux: reads live hardware brightness when no
+  ///   application override is active; while an application override is active,
+  ///   returns the tracked system brightness baseline (refreshed on resume,
+  ///   before the first application override, and via live observation/polling).
   ///
   /// Throws [PlatformException] with code and message:
   ///
@@ -94,12 +94,15 @@ class ScreenBrightness {
   /// listen).
   ///
   /// Platform difference for external changes:
-  /// - Android: live `ContentObserver`.
+  /// - Android: live `ContentObserver` plus re-sync on activity resume and
+  ///   window focus.
+  /// - iOS: live `UIScreen.brightnessDidChangeNotification` whenever no
+  ///   application override owns the screen (or while inactive), plus on resume.
   /// - macOS / Linux: 1 Hz hardware polling while listened to (and on resume;
-  ///   paused during an active application override).
-  /// - iOS: observed while backgrounded/inactive and refreshed on resume.
-  /// - Windows: refreshed on application resume (no polling due to DDC/CI
-  ///   latency).
+  ///   paused while focused with an active application override).
+  /// - Windows: background-thread hardware polling (2 Hz) while listened to
+  ///   (and on resume/reactivation; paused while focused with an active
+  ///   application override).
   /// - OHOS: no system brightness change observer API is attached.
   Stream<double> get onSystemScreenBrightnessChanged =>
       _platform.onSystemScreenBrightnessChanged;

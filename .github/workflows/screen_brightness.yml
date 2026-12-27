@@ -146,3 +146,7 @@ jobs:
         run: |
           flutter pub get
           flutter build windows --debug
+
+      - name: Build screen_brightness example for Windows (release)
+        working-directory: ./screen_brightness/example
+        run: flutter build windows --release

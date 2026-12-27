@@ -127,11 +127,6 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
 
     private func handleGetSystemScreenBrightnessMethodCall(result: FlutterResult) {
         if applicationScreenBrightness == nil {
-            if brightnessDisplayLink != nil,
-               let target = pendingSystemScreenBrightnessRestoration?.target ?? systemScreenBrightness {
-                result(target)
-                return
-            }
             let liveBrightness = systemBrightnessForApplicationOverrideStart()
             if systemScreenBrightness == nil {
                 systemScreenBrightness = liveBrightness
@@ -483,6 +478,9 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     private func systemBrightnessForApplicationOverrideStart() -> CGFloat {
         if let pending = pendingSystemScreenBrightnessRestoration {
             return pending.target
+        }
+        if brightnessDisplayLink != nil, let systemScreenBrightness = systemScreenBrightness {
+            return systemScreenBrightness
         }
 
         return clampBrightness(currentScreenBrightness)
