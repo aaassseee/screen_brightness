@@ -73,6 +73,8 @@ namespace screen_brightness
 
 		bool is_paused_ = false;
 
+		bool is_minimized_ = false;
+
 		bool is_system_brightness_stream_listening_ = false;
 
 		bool is_application_brightness_stream_listening_ = false;

@@ -127,6 +127,11 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
 
     private func handleGetSystemScreenBrightnessMethodCall(result: FlutterResult) {
         if applicationScreenBrightness == nil {
+            if brightnessDisplayLink != nil,
+               let target = pendingSystemScreenBrightnessRestoration?.target ?? systemScreenBrightness {
+                result(target)
+                return
+            }
             let liveBrightness = systemBrightnessForApplicationOverrideStart()
             if systemScreenBrightness == nil {
                 systemScreenBrightness = liveBrightness
@@ -202,7 +207,7 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
         // With no override there is nothing to write. Preserve the stream event
         // so reset remains observable without restoring a potentially stale value.
         guard applicationScreenBrightness != nil else {
-            handleApplicationScreenBrightnessChanged(clampBrightness(currentScreenBrightness))
+            handleApplicationScreenBrightnessChanged(systemBrightnessForApplicationOverrideStart())
             result(nil)
             return
         }
@@ -320,7 +325,6 @@ public class ScreenBrightnessIosPlugin: NSObject, FlutterPlugin, FlutterSceneLif
     public func sceneDidDisconnect(_ scene: UIScene) {
         isScenePaused = false
         onApplicationTerminate()
-        NotificationCenter.default.removeObserver(self)
         pendingSystemScreenBrightnessRestoration = nil
     }
     

@@ -495,17 +495,21 @@ class ScreenBrightnessAndroidPlugin : FlutterPlugin, MethodCallHandler, Activity
     }
 
     @RequiresApi(Build.VERSION_CODES.JELLY_BEAN_MR2)
-    private fun attachWindowFocusListener(decorView: View): () -> Unit {
+    private fun attachWindowFocusListener(decorView: View): (() -> Unit)? {
+        val observer = decorView.viewTreeObserver
+        if (!observer.isAlive) {
+            return null
+        }
         val listener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
             if (hasFocus) {
                 syncExternalSettings()
             }
         }
-        decorView.viewTreeObserver.addOnWindowFocusChangeListener(listener)
+        observer.addOnWindowFocusChangeListener(listener)
         return {
-            val observer = decorView.viewTreeObserver
-            if (observer.isAlive) {
-                observer.removeOnWindowFocusChangeListener(listener)
+            val currentObserver = decorView.viewTreeObserver
+            if (currentObserver.isAlive) {
+                currentObserver.removeOnWindowFocusChangeListener(listener)
             }
         }
     }

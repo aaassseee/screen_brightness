@@ -673,4 +673,65 @@ class ScreenBrightnessIosPluginRestorationTests: XCTestCase {
         XCTAssertEqual(plugin.systemScreenBrightness ?? -1, 0.2, accuracy: 0.001)
         XCTAssertTrue(systemEvents.isEmpty)
     }
+
+    func testRepeatedResetDuringPendingRestoreEmitsRestoreTarget() {
+        plugin.simulatedScreenBrightness = 0.6
+        plugin.applicationScreenBrightness = 1.0
+        plugin.systemScreenBrightness = 0.2
+
+        plugin.handle(FlutterMethodCall(methodName: "resetApplicationScreenBrightness", arguments: nil)) {
+            XCTAssertNil($0)
+        }
+
+        var receivedBrightness: Double?
+        _ = plugin.applicationScreenBrightnessChangedStreamHandler.onListen(withArguments: nil) {
+            receivedBrightness = $0 as? Double
+        }
+
+        plugin.handle(FlutterMethodCall(methodName: "resetApplicationScreenBrightness", arguments: nil)) {
+            XCTAssertNil($0)
+        }
+
+        XCTAssertEqual(receivedBrightness ?? -1, 0.2, accuracy: 0.001)
+    }
+
+    func testNotificationWithinGraceWindowAfterNonAnimatedWriteIsIgnored() {
+        plugin.systemScreenBrightness = 0.2
+        var systemEvents: [Double] = []
+        _ = plugin.systemScreenBrightnessChangedStreamHandler.onListen(withArguments: nil) {
+            if let value = $0 as? Double { systemEvents.append(value) }
+        }
+
+        // Trigger the real non-animated setter (which arms the post-write grace
+        // window) without altering the simulator's display brightness.
+        plugin.performNonAnimatedWrite(targetBrightness: UIScreen.main.brightness)
+
+        NotificationCenter.default.post(
+            name: UIScreen.brightnessDidChangeNotification,
+            object: FakeBrightnessScreen(brightness: 0.75)
+        )
+
+        XCTAssertEqual(plugin.systemScreenBrightness ?? -1, 0.2, accuracy: 0.001)
+        XCTAssertTrue(systemEvents.isEmpty)
+    }
+
+    func testDuplicateNotificationIsDeduplicated() {
+        plugin.systemScreenBrightness = 0.2
+        var systemEvents: [Double] = []
+        _ = plugin.systemScreenBrightnessChangedStreamHandler.onListen(withArguments: nil) {
+            if let value = $0 as? Double { systemEvents.append(value) }
+        }
+
+        NotificationCenter.default.post(
+            name: UIScreen.brightnessDidChangeNotification,
+            object: FakeBrightnessScreen(brightness: 0.75)
+        )
+        NotificationCenter.default.post(
+            name: UIScreen.brightnessDidChangeNotification,
+            object: FakeBrightnessScreen(brightness: 0.75)
+        )
+
+        XCTAssertEqual(systemEvents.count, 1)
+        XCTAssertEqual(systemEvents[0], 0.75, accuracy: 0.001)
+    }
 }

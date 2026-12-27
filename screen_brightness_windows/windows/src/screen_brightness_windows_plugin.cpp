@@ -590,6 +590,7 @@ namespace screen_brightness
 			switch (wParam)
 			{
 			case SIZE_MINIMIZED:
+				is_minimized_ = true;
 				if (!is_auto_reset_)
 				{
 					return std::nullopt;
@@ -600,13 +601,17 @@ namespace screen_brightness
 
 			case SIZE_MAXIMIZED:
 			case SIZE_RESTORED:
-				if (is_paused_)
 				{
-					OnApplicationResume();
-				}
-				else if (application_screen_brightness_ < 0)
-				{
-					SyncSystemBrightnessFromHardware();
+					const bool was_minimized = is_minimized_;
+					is_minimized_ = false;
+					if (is_paused_)
+					{
+						OnApplicationResume();
+					}
+					else if (was_minimized && application_screen_brightness_ < 0)
+					{
+						SyncSystemBrightnessFromHardware();
+					}
 				}
 				break;
 			}
@@ -750,7 +755,9 @@ namespace screen_brightness
 				throw std::runtime_error("Problem getting physical monitors");
 			}
 
-			success = SetMonitorBrightness(physical_monitors[0].hPhysicalMonitor, screen_brightness);
+			success = SetMonitorBrightness(
+				physical_monitors[0].hPhysicalMonitor,
+				static_cast<DWORD>(screen_brightness));
 			DestroyPhysicalMonitors(physical_monitor_array_size, physical_monitors.data());
 		}
 
@@ -968,6 +975,14 @@ namespace screen_brightness
 
 			if (notify_hwnd != nullptr && brightness_polled_message_ != 0)
 			{
+				if (notify_hwnd == hwnd)
+				{
+					HWND root_window = GetAncestor(hwnd, GA_ROOT);
+					if (root_window != nullptr)
+					{
+						notify_hwnd = root_window;
+					}
+				}
 				PostMessageW(notify_hwnd, brightness_polled_message_, 0, 0);
 			}
 		}

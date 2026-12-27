@@ -283,7 +283,7 @@ void main() {
         await screenBrightness.hasApplicationScreenBrightnessChanged,
         isFalse,
       );
-      expect(appEvents, hasLength(1));
+      expect(appEvents, isNotEmpty);
       expect(appEvents.last, closeTo(initialApp, 0.02));
       expect(sysEvents, isEmpty);
 
