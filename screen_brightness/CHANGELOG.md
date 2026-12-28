@@ -27,17 +27,18 @@
 
 ### Fix
 
-* [screen_brightness_ios](../screen_brightness_ios) brightness animation stops before reaching the target value and ignore restore-animation notifications in `onSystemScreenBrightnessChanged`
-* [screen_brightness_android](../screen_brightness_android) re-apply active application brightness after configuration changes, guard `ACTION_MANAGE_WRITE_SETTINGS` / `Settings.System.putInt` against uncaught exceptions, and deduplicate auto-brightness observer events
-* [screen_brightness_macos](../screen_brightness_macos) poll external brightness changes while listening to brightness streams and harden IOKit resource cleanup
-* [screen_brightness_windows](../screen_brightness_windows) guard null view handles, refresh monitor brightness ranges, and fix lifecycle pause/resume state
+* read live system brightness from `system` across all platforms when no application override is active, and sync/deduplicate external changes on reactivation even when `isAutoReset` is `false`
+* [screen_brightness_ios](../screen_brightness_ios) fix brightness animations stopping before reaching the target value, observe `UIScreen.brightnessDidChangeNotification` while active (with internal animation/write guards to preserve iOS Auto-Brightness), and avoid returning or emitting mid-animation frames
+* [screen_brightness_android](../screen_brightness_android) re-sync system and auto-brightness on activity resume and window focus, re-apply active application brightness after configuration changes, guard `ACTION_MANAGE_WRITE_SETTINGS` / `Settings.System.putInt` against uncaught exceptions, and deduplicate auto-brightness observer events
+* [screen_brightness_macos](../screen_brightness_macos) poll external brightness changes only while listening to brightness streams and harden IOKit resource cleanup
+* [screen_brightness_windows](../screen_brightness_windows) observe external monitor brightness changes in real time on a background polling thread while listening, guard null view handles, refresh monitor brightness ranges, fix `null` channel replies, and fix lifecycle pause/resume state
 * [screen_brightness_ohos](../screen_brightness_ohos) refresh system brightness on demand, re-apply active override on ability reattachment, and validate arguments strictly
 
 ### Internal
 
 * override the federated packages with `pubspec_overrides.yaml` instead of `dependency_overrides` in `pubspec.yaml`
   * `example/pubspec.yaml` keeps using `dependency_overrides` because a `pubspec_overrides.yaml` only applies to the package it lives in
-* publish `screen_brightness_platform_interface` and the five federated packages before `screen_brightness`, because its dependency constraints already require the unreleased versions
+* publish `screen_brightness_platform_interface` and the six federated packages before `screen_brightness`, because its dependency constraints already require the unreleased versions
 
 ## 2.1.12
 
