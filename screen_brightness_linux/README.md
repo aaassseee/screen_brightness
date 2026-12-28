@@ -54,4 +54,3 @@ cmake --build build/linux/x64/debug --target screen_brightness_linux_test
 
 This package is [endorsed](https://flutter.dev/docs/development/packages-and-plugins/developing-packages#endorsed-federated-plugin), which means you can simply use `screen_brightness`
 normally. This package will be automatically included in your app when you do.
-

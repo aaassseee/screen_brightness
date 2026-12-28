@@ -361,7 +361,7 @@ public class ScreenBrightnessMacosPlugin: NSObject, FlutterPlugin {
             IOObjectRelease(service)
             service = IOIteratorNext(iterator)
         }
-        
+
         guard foundService else {
             throw ScreenBrightnessError.serviceMissing
         }
