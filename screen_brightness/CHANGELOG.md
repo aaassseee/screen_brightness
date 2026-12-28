@@ -4,9 +4,14 @@
 
 * add `isAutoBrightness` and `setAutoBrightness` to read and change the system automatic/adaptive brightness across all platforms
   * Android toggles `Settings.System.SCREEN_BRIGHTNESS_MODE` and requires the `WRITE_SETTINGS` permission
-  * iOS, macOS, Windows and OHOS report the setting as unsupported (`isAutoBrightness` returns `null` and `setAutoBrightness` throws)
-  * `setAutoBrightness` reports `-2` when the `isAutoBrightness` argument is missing
-* add `onAutoBrightnessChanged` stream, it emits on Android and never emits on the platforms that cannot report the setting
+  * Linux toggles GNOME's `org.gnome.settings-daemon.plugins.power ambient-enabled` setting and reports unsupported on other desktops
+  * iOS, macOS, Windows and OHOS report the setting as unsupported (`isAutoBrightness` returns `null` and `setAutoBrightness` throws `-1`)
+  * `setAutoBrightness` reports `-2` when the `isAutoBrightness` argument is missing or not a boolean
+* add `onAutoBrightnessChanged` stream, emitting on Android and GNOME Linux and never emitting on unsupported platforms/desktops
+* endorse the [screen_brightness_linux](../screen_brightness_linux) federated implementation, so `screen_brightness` now supports Linux automatically
+  * Linux uses `/sys/class/backlight`, then X11 XRandR, then logind for brightness
+  * `isAutoReset` and `isAnimate` default to `true` and application lifecycle changes reset the brightness like the other platforms
+  * `setSystemScreenBrightness`, `setApplicationScreenBrightness` and `resetApplicationScreenBrightness` throw a `PlatformException` with code `-1` when no backend can apply the value (no backlight device, sandbox without device access, ...), so gate the UI with `canChangeSystemBrightness`
 
 ### Behavior change
 
@@ -14,16 +19,26 @@
   * negative values are clamped to `0.0` on every platform, call `resetApplicationScreenBrightness` to remove the application brightness override instead of passing `-1`
   * `double.nan` is not clamped, it still throws `RangeError.range` because it cannot be ordered against the supported range
   * `ScreenBrightnessPlatform.setSystemScreenBrightness` and `ScreenBrightnessPlatform.setApplicationScreenBrightness` keep throwing `RangeError.range`, the clamping is applied by the `ScreenBrightness` facade before delegating to the platform
+* align cross-platform behavior across all six federated plugins:
+  * capture live hardware brightness as the system baseline before applying the first application override on iOS, macOS, Windows, and Linux
+  * skip hardware/window writes and still emit the current brightness on `onApplicationScreenBrightnessChanged` when `resetApplicationScreenBrightness` is called without an active override
+  * restore active application overrides unconditionally on app exit/teardown across iOS, macOS, Windows, and Linux
+  * return `-11` consistently when system brightness is unavailable (including Android) with lazy retry on read, and emit change-only events across all streams
 
 ### Fix
 
-* [screen_brightness_ios](../screen_brightness_ios) brightness animation stops before reaching the target value
+* read live system brightness from `system` across all platforms when no application override is active, and sync/deduplicate external changes on reactivation even when `isAutoReset` is `false`
+* [screen_brightness_ios](../screen_brightness_ios) fix brightness animations stopping before reaching the target value, observe `UIScreen.brightnessDidChangeNotification` while active (with internal animation/write guards to preserve iOS Auto-Brightness), and avoid returning or emitting mid-animation frames
+* [screen_brightness_android](../screen_brightness_android) re-sync system and auto-brightness on activity resume and window focus, re-apply active application brightness after configuration changes, guard `ACTION_MANAGE_WRITE_SETTINGS` / `Settings.System.putInt` against uncaught exceptions, and deduplicate auto-brightness observer events
+* [screen_brightness_macos](../screen_brightness_macos) poll external brightness changes only while listening to brightness streams and harden IOKit resource cleanup
+* [screen_brightness_windows](../screen_brightness_windows) observe external monitor brightness changes in real time on a background polling thread while listening, guard null view handles, refresh monitor brightness ranges, fix `null` channel replies, and fix lifecycle pause/resume state
+* [screen_brightness_ohos](../screen_brightness_ohos) refresh system brightness on demand, re-apply active override on ability reattachment, and validate arguments strictly
 
 ### Internal
 
 * override the federated packages with `pubspec_overrides.yaml` instead of `dependency_overrides` in `pubspec.yaml`
   * `example/pubspec.yaml` keeps using `dependency_overrides` because a `pubspec_overrides.yaml` only applies to the package it lives in
-* publish `screen_brightness_platform_interface` and the five federated packages before `screen_brightness`, because its dependency constraints already require the unreleased versions
+* publish `screen_brightness_platform_interface` and the six federated packages before `screen_brightness`, because its dependency constraints already require the unreleased versions
 
 ## 2.1.12
 

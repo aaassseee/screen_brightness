@@ -8,6 +8,7 @@
 
 ### Fix
 
+* read live display brightness from `system` when no application override is active, deduplicate activation emissions, sync on reactivation even when `isAutoReset` is `false`, and poll only while a brightness stream listener is attached
 * clamp the incoming brightness into `0.0` - `1.0` before applying it
 
 ## 2.1.4

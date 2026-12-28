@@ -8,6 +8,7 @@
 
 ### Fix
 
+* observe external system brightness changes in real time on a background polling thread while brightness streams are listened to, and read live monitor brightness from `system` when no application override is active
 * clamp the incoming brightness into `0.0` - `1.0` before applying it
 * report `-2` instead of throwing when the `brightness`, `isAutoReset` or `isAnimate` argument is missing or has the wrong type
 

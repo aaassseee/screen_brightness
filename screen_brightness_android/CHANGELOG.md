@@ -7,6 +7,7 @@
 
 ### Fix
 
+* read live `Settings.System.SCREEN_BRIGHTNESS` in `system` and `resetApplicationScreenBrightness`, and re-sync system/auto brightness on activity resume and window focus so external brightness changes made while away are reflected upon returning to the app
 * clamp the incoming non negative brightness into `0.0` - `1.0` before applying it
 * `isAutoBrightness` returns null when the system setting is not available instead of failing the call
 * fallback to a safe default system brightness when the system setting cannot be read on attach
